@@ -5,7 +5,7 @@ import { BADGES } from '../../shared/badges.ts';
 import { levelFromXp } from '../../shared/levels.ts';
 import { ACTIVITY_CATEGORIES, ARCHETYPES } from '../../shared/types.ts';
 import { parkNativeUri, parkQrDataUrl, parkQrSvg, parkWebUrl, parseParkTarget } from '../lib/qr.ts';
-import { laceAvailable } from '../lib/midnight/adapter.ts';
+import { passkeySupported } from '../lib/midnight/identity.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 
 export function ChatPanel() {
@@ -182,52 +182,68 @@ export function ProfilePanel() {
 export function PrivacyPanel() {
   const profile = useParcumStore((s) => s.profile);
   const togglePrivacy = useParcumStore((s) => s.togglePrivacy);
-  const connectShield = useParcumStore((s) => s.connectShield);
   const generatePresenceProof = useParcumStore((s) => s.generatePresenceProof);
+  const backupPasskey = useParcumStore((s) => s.backupPasskey);
   const lastProof = useParcumStore((s) => s.lastProof);
   const midnight = useParcumStore((s) => s.midnight);
+  const [inspect, setInspect] = useState(false);
 
   return (
     <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[420px]">
-      <p className="display text-xs tracking-[0.35em] text-[var(--gold)]">MIDNIGHT NETWORK</p>
-      <h3 className="display text-2xl">Privacy Shield</h3>
+      <p className="display text-xs tracking-[0.35em] text-[var(--gold)]">PARCUM PRIVACY</p>
+      <h3 className="display text-2xl">Privacy Shield: {profile.privacyShield ? 'Active' : 'Paused'}</h3>
       <p className="mt-2 text-sm text-[var(--muted)]">
-        Prove you are in a park without publishing your path. Lace connects when present; otherwise the local ZK simulator mirrors the Compact circuits.
+        Your exact GPS stays on your phone. Parcum only verifies you're inside the park.
       </p>
+      <p className="mt-2 text-sm text-[var(--leaf)]">Protected & Free (Sponsored by Parcum)</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button className="gold-btn" onClick={() => void connectShield()}>
-          {laceAvailable() ? 'Connect Lace' : 'Start ZK simulator'}
+        <button className="gold-btn" onClick={() => void generatePresenceProof()}>
+          Confirm I'm in this park
         </button>
         <button className="ghost-btn" onClick={togglePrivacy}>
-          {profile.privacyShield ? 'Stealth on' : 'Enable stealth'}
-        </button>
-        <button className="ghost-btn" onClick={() => void generatePresenceProof()}>
-          Generate ZK check-in
+          {profile.privacyShield ? 'Pause shield' : 'Turn shield on'}
         </button>
       </div>
-      {midnight && (
-        <p className="mt-3 text-xs text-[var(--leaf)]">
-          {midnight.walletName} · {midnight.mode} · {midnight.networkId}
-        </p>
+      {midnight?.identityId && (
+        <p className="mt-3 text-xs text-[var(--muted)]">This phone already holds your private park identity.</p>
       )}
-      {lastProof && (
+      <button className="ghost-btn mt-3" onClick={() => setInspect((value) => !value)}>
+        {inspect ? 'Hide Midnight ZK Proof' : 'Inspect Midnight ZK Proof'}
+      </button>
+      {inspect && lastProof && (
         <div className="mt-4 space-y-2">
           <p className="text-sm">
             Circuit <strong>{lastProof.circuit}</strong> · {lastProof.verified ? 'verified' : 'rejected'}
           </p>
           {lastProof.fields.map((field) => (
             <div key={field.label} className="rounded-xl border border-[var(--line)] p-2">
-              <p className="text-[10px] uppercase tracking-widest text-[var(--gold)]">{field.visibility}</p>
+              <p className="text-[10px] uppercase tracking-widest text-[var(--gold)]">
+                {field.visibility === 'private-witness'
+                  ? 'Private Witness (never leaves device)'
+                  : field.visibility === 'public-ledger'
+                    ? 'Public Disclosed State'
+                    : 'Proof'}
+              </p>
               <p className="text-sm">{field.label}</p>
               <p className="break-all text-xs text-[var(--muted)]">{field.value}</p>
             </div>
           ))}
-          {lastProof.notes.map((note) => (
-            <p key={note} className="text-xs text-[var(--leaf)]">
-              {note}
-            </p>
-          ))}
+          {lastProof.receipt && (
+            <div className="rounded-xl border border-[var(--line)] p-2">
+              <p className="text-[10px] uppercase tracking-widest text-[var(--gold)]">DUST Sponsor Receipt</p>
+              <p className="text-sm">You paid 0. Parcum sponsored the network fee.</p>
+              <p className="break-all text-xs text-[var(--muted)]">{lastProof.receipt.feeOfferId}</p>
+            </div>
+          )}
+          {passkeySupported() && (
+            <button className="ghost-btn" onClick={() => void backupPasskey()}>
+              Back up with Face ID / Passkey
+            </button>
+          )}
         </div>
+      )}
+      {inspect && !lastProof && (
+        <p className="mt-3 text-sm text-[var(--muted)]">Confirm a park visit to inspect the proof.</p>
       )}
     </aside>
   );
@@ -334,6 +350,7 @@ export function ActivityPanel() {
         {park?.name} · host {activity.hostName} · {activity.participants.length}/{activity.capacity} · {dist}m
       </p>
       <p className="mt-2 text-sm">{activity.description}</p>
+      <p className="mt-2 text-xs text-[var(--leaf)]">Protected & Free (Sponsored by Parcum)</p>
       {activity.visibility === 'private' && (
         <input
           value={code}

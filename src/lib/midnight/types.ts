@@ -7,10 +7,10 @@ export interface MidnightWalletInfo {
 }
 
 export interface MidnightConnection {
-  mode: 'lace' | 'simulator';
+  mode: 'device' | 'simulator';
   networkId: MidnightNetworkId;
-  walletName: string | null;
-  unshieldedAddress: string | null;
+  identityId: string | null;
+  passkeyId: string | null;
 }
 
 export interface ProofField {
@@ -24,10 +24,17 @@ export interface ZkProofBundle {
   circuit: 'provePresence' | 'proveAdmission' | 'discloseBadge';
   createdAt: number;
   verified: boolean;
-  mode: 'lace' | 'simulator';
+  mode: 'device' | 'simulator';
   fields: ProofField[];
   disclosed: Record<string, string>;
   notes: string[];
+  receipt?: {
+    accepted: boolean;
+    mode: string;
+    userPaid: 0;
+    feeOfferId: string;
+    binding: string;
+  };
 }
 
 export interface PresenceProofInput {

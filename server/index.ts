@@ -5,6 +5,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { dedupeDiscoveredParks, parkFromNominatim, nominatimSearchUrl, type NominatimResult } from '../shared/discover';
 import { catalogParks, PARKS, registerPark } from '../shared/parks';
 import type { ChatMessage, Explorer, Park } from '../shared/types';
+import type { FinalizedTransaction } from '../shared/midnightTx';
+import { sponsorFinalizedTransaction } from './sponsor';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const app = express();
@@ -42,6 +44,16 @@ const chat: ChatMessage[] = [
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, parks: catalogParks().length, explorers: explorers.length });
+});
+
+app.post('/api/midnight/sponsor', async (req, res) => {
+  const tx = req.body as FinalizedTransaction;
+  if (!tx?.binding || !tx.signature || !tx.disclosed) {
+    res.status(400).json({ accepted: false, reason: 'invalid transaction' });
+    return;
+  }
+  const receipt = await sponsorFinalizedTransaction(tx);
+  res.status(receipt.accepted ? 200 : 400).json(receipt);
 });
 
 app.get('/api/parks', (_req, res) => {

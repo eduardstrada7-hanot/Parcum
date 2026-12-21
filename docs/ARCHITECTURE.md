@@ -8,8 +8,8 @@ Parcum is a cross-platform park activity world: a React + TypeScript + Vite PWA,
 | --- | --- |
 | Browser / PWA | Full experience with offline lantern store |
 | Capacitor iOS / Android | Same web build, native GPS, haptics, deep links |
-| Node mesh (`server/`) | REST + WebSockets for presence and chat |
-| Midnight adapter (`src/lib/midnight/`) | Lace wallet + local ZK simulator |
+| Node mesh (`server/`) | REST + WebSockets for presence and chat, plus the DUST sponsor relayer |
+| Midnight adapter (`src/lib/midnight/`) | Device-bound identity, local ZK proofs, sponsored fee handoff |
 
 The client always boots from seeded parks and simulated explorers. If `/api/health` answers, the mesh takes over live presence. If the server is absent, the app remains fully interactive.
 
@@ -40,8 +40,10 @@ Deep links: `/park/:parkSlug` and `parcum://park/:parkSlug`.
 
 - `GET /api/health`
 - `GET /api/parks`
+- `GET /api/parks/search`
 - `GET /api/explorers`
 - `GET/POST /api/chat`
+- `POST /api/midnight/sponsor`
 - `WS /ws` for presence ticks and chat fan-out
 
 Vite proxies `/api` and `/ws` to `127.0.0.1:8787`.
@@ -65,12 +67,32 @@ Configure URL schemes:
 
 Bundle id: `network.parcum.app`.
 
+## Wallet-free Midnight identity
+
+Everyday park-goers never install Lace, 1AM, or MetaMask. On first open, Parcum silently creates a device-bound Midnight identity with Web Crypto P-256 keys stored in IndexedDB. Optional WebAuthn Passkey backup can lock that identity with Face ID or a platform authenticator.
+
+Private witnesses stay on-device:
+
+- exact GPS coordinates
+- full check-in history
+- private event invite secrets
+
+## DUST sponsorship
+
+Parcum follows Midnight’s official split:
+
+1. The device proves the Compact circuit locally.
+2. The device balances only `tokenKindsToBalance: ['shielded', 'unshielded']`, signs, and binds a `FinalizedTransaction`. The user holds zero NIGHT and zero DUST.
+3. `POST /api/midnight/sponsor` verifies the signature and binding, rejects tampered payloads, and attaches a DUST fee offer with `tokenKindsToBalance: ['dust']`.
+4. If `MIDNIGHT_SPONSOR_SEED` or `MIDNIGHT_SPONSOR_WALLET` is set, the relayer is ready for a live Midnight.js sponsor wallet. Otherwise it runs in local sponsor mode.
+5. If the mesh is offline, the browser still completes a local sponsored receipt so check-ins stay free.
+
 ## Midnight contracts
 
 See `contracts/midnight/`:
 
-- `park_presence.compact` — ZK geofence presence + nullifier
+- `park_presence.compact` — ZK geofence presence + visit stamp
 - `private_activity_gate.compact` — invite commitment admission
 - `reputation_badges.compact` — selective badge disclosure
 
-The TypeScript adapter detects Lace via `window.midnight` (`rdns: io.lace.wallet`) and otherwise runs a transparent simulator that shows private witness vs public ledger fields.
+The user-facing Privacy Shield speaks in plain language. Developers can expand **Inspect Midnight ZK Proof** to see private witness, disclosed state, and the sponsor receipt.

@@ -1,96 +1,70 @@
-import { connectLaceWallet, discoverMidnightWallets, findLaceWallet } from './lace.ts';
-import { randomSecretHex } from './hash.ts';
+import { ensureDeviceIdentity, getDeviceSecret, getExplorerSecret } from './identity.ts';
 import {
   simulateAdmissionProof,
   simulateBadgeDisclosure,
   simulatePresenceProof,
 } from './simulator.ts';
-import type {
-  AdmissionProofInput,
-  MidnightConnection,
-  PresenceProofInput,
-  ZkProofBundle,
-} from './types.ts';
+import { bindFinalizedTransaction, requestSponsoredFee } from './transaction.ts';
+import type { DustSponsorReceipt, FinalizedTransaction } from '../../../shared/midnightTx.ts';
+import type { AdmissionProofInput, PresenceProofInput, ZkProofBundle } from './types.ts';
 
-const SECRET_KEY = 'parcum.midnight.deviceSecret';
-const EXPLORER_KEY = 'parcum.midnight.explorerSecret';
-
-function readOrCreate(key: string): string {
-  const existing = localStorage.getItem(key);
-  if (existing) return existing;
-  const next = randomSecretHex();
-  localStorage.setItem(key, next);
-  return next;
+export interface SponsoredProof {
+  proof: ZkProofBundle;
+  transaction: FinalizedTransaction;
+  receipt: DustSponsorReceipt;
 }
 
-export function getDeviceSecret(): string {
-  return readOrCreate(SECRET_KEY);
+export async function provisionMidnightIdentity() {
+  return ensureDeviceIdentity();
 }
 
-export function getExplorerSecret(): string {
-  return readOrCreate(EXPLORER_KEY);
-}
-
-export function laceAvailable(): boolean {
-  return Boolean(findLaceWallet());
-}
-
-export function listWallets() {
-  return discoverMidnightWallets();
-}
-
-export async function connectMidnight(): Promise<MidnightConnection> {
-  if (laceAvailable()) {
-    const connected = await connectLaceWallet('preprod');
-    return {
-      mode: 'lace',
-      networkId: connected.networkId,
-      walletName: connected.walletName,
-      unshieldedAddress: connected.unshieldedAddress,
-    };
-  }
+async function sponsorProof(proof: ZkProofBundle, backendLive: boolean): Promise<SponsoredProof> {
+  const transaction = await bindFinalizedTransaction(proof);
+  const receipt = await requestSponsoredFee(transaction, backendLive);
   return {
-    mode: 'simulator',
-    networkId: 'undeployed',
-    walletName: 'Parcum ZK Simulator',
-    unshieldedAddress: null,
+    proof: {
+      ...proof,
+      mode: 'device',
+      receipt,
+      notes: [
+        ...proof.notes.filter((note) => !note.toLowerCase().includes('lace')),
+        receipt.accepted
+          ? 'Protected and free. Parcum sponsored the network fee.'
+          : `Sponsorship declined: ${receipt.reason ?? 'unknown'}`,
+      ],
+    },
+    transaction,
+    receipt,
   };
 }
 
 export async function proveParkPresence(
   input: Omit<PresenceProofInput, 'deviceSecret'>,
-  connection: MidnightConnection | null,
-): Promise<ZkProofBundle> {
+  backendLive: boolean,
+): Promise<SponsoredProof> {
   const proof = await simulatePresenceProof({
     ...input,
-    deviceSecret: getDeviceSecret(),
+    deviceSecret: await getDeviceSecret(),
   });
-  if (connection?.mode === 'lace') {
-    return {
-      ...proof,
-      mode: 'lace',
-      notes: [
-        ...proof.notes,
-        'Lace is connected. This build still verifies the Compact circuit locally, then can hand proving to the wallet when a compiled contract is deployed.',
-      ],
-    };
-  }
-  return proof;
+  return sponsorProof(proof, backendLive);
 }
 
 export async function provePrivateAdmission(
   input: Omit<AdmissionProofInput, 'attendeeSecret'>,
-): Promise<ZkProofBundle> {
-  return simulateAdmissionProof({
+  backendLive = false,
+): Promise<SponsoredProof> {
+  const proof = await simulateAdmissionProof({
     ...input,
-    attendeeSecret: getExplorerSecret(),
+    attendeeSecret: await getExplorerSecret(),
   });
+  return sponsorProof(proof, backendLive);
 }
 
-export async function discloseBadge(badgeId: string): Promise<ZkProofBundle> {
-  return simulateBadgeDisclosure({
+export async function discloseBadge(badgeId: string, backendLive = false): Promise<SponsoredProof> {
+  const proof = await simulateBadgeDisclosure({
     badgeId,
-    explorerSecret: getExplorerSecret(),
-    salt: getDeviceSecret(),
+    explorerSecret: await getExplorerSecret(),
+    salt: await getDeviceSecret(),
   });
+  return sponsorProof(proof, backendLive);
 }

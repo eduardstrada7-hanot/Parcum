@@ -30,14 +30,14 @@ export async function simulatePresenceProof(input: PresenceProofInput): Promise<
     circuit: 'provePresence',
     createdAt: Date.now(),
     verified: inside,
-    mode: 'simulator',
+    mode: 'device',
     fields: [
       { label: 'Private GPS latitude', value: `${input.lat.toFixed(6)} (${latE6} e6)`, visibility: 'private-witness' },
       { label: 'Private GPS longitude', value: `${input.lng.toFixed(6)} (${lngE6} e6)`, visibility: 'private-witness' },
       { label: 'Device secret', value: `${input.deviceSecret.slice(0, 10)}…`, visibility: 'private-witness' },
       { label: 'Park geofence (public)', value: `${south.latE6}–${north.latE6} lat e6`, visibility: 'public-ledger' },
       { label: 'Disclosed park id', value: input.parkId, visibility: 'public-ledger' },
-      { label: 'Disclosed nullifier', value: nullifier, visibility: 'public-ledger' },
+      { label: 'One-time visit stamp', value: nullifier, visibility: 'public-ledger' },
       { label: 'Epoch', value: String(input.epoch), visibility: 'public-ledger' },
       { label: 'Circuit result', value: inside ? 'inside geofence' : 'outside geofence', visibility: 'proof' },
     ],
@@ -48,7 +48,7 @@ export async function simulatePresenceProof(input: PresenceProofInput): Promise<
     },
     notes: [
       'Witness coordinates never enter the public ledger.',
-      'The nullifier awards loyalty once per epoch without tracking the path walked.',
+      'A one-time visit stamp awards loyalty without tracking the path walked.',
       inside ? 'Simulator accepted the geofence asserts.' : 'Simulator rejected: witness is outside the park bounds.',
     ],
   };

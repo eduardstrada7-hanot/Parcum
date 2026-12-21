@@ -15,7 +15,8 @@ import { seededActivities, seededChat, seededExplorers } from '../data/seed.ts';
 import { loadJson, saveJson } from '../lib/storage.ts';
 import { openRealtime, pingBackend } from '../lib/api.ts';
 import { searchUsParks } from '../lib/parkSearch.ts';
-import { connectMidnight, discloseBadge, proveParkPresence } from '../lib/midnight/adapter.ts';
+import { discloseBadge, proveParkPresence, provisionMidnightIdentity } from '../lib/midnight/adapter.ts';
+import { backupIdentityWithPasskey } from '../lib/midnight/identity.ts';
 import type { MidnightConnection, ZkProofBundle } from '../lib/midnight/types.ts';
 
 export type Stage = 'globe' | 'usa' | 'park';
@@ -78,7 +79,7 @@ interface ParcumState {
   enableGps: () => Promise<void>;
   nearMe: () => Promise<void>;
   togglePrivacy: () => void;
-  connectShield: () => Promise<void>;
+  backupPasskey: () => Promise<void>;
   generatePresenceProof: () => Promise<void>;
   discloseOwnedBadge: (badgeId: string) => Promise<void>;
   setToast: (toast: string | null) => void;
@@ -159,6 +160,16 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       discoveredParks: discovered,
       activities,
       explorers: missingExplorers.length ? [...get().explorers, ...seededExplorers(missingExplorers)] : get().explorers,
+    });
+    const identity = await provisionMidnightIdentity();
+    set({
+      midnight: {
+        mode: 'device',
+        networkId: 'undeployed',
+        identityId: identity.id,
+        passkeyId: identity.passkeyId,
+      },
+      profile: { ...get().profile, privacyShield: true },
     });
     const live = await pingBackend();
     set({ backendLive: live });
@@ -487,30 +498,35 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     saveJson('profile', profile);
     set({
       profile,
-      toast: profile.privacyShield ? 'Midnight Privacy Shield on' : 'Privacy Shield off',
+      toast: profile.privacyShield ? 'Privacy Shield: Active' : 'Privacy Shield paused',
     });
   },
 
-  connectShield: async () => {
+  backupPasskey: async () => {
     try {
-      const midnight = await connectMidnight();
+      const identity = await backupIdentityWithPasskey();
       set({
-        midnight,
-        toast: midnight.mode === 'lace' ? `Connected ${midnight.walletName}` : 'ZK simulator ready',
+        midnight: {
+          mode: 'device',
+          networkId: get().midnight?.networkId ?? 'undeployed',
+          identityId: identity.id,
+          passkeyId: identity.passkeyId,
+        },
+        toast: 'Passkey backup saved on this device.',
       });
     } catch (error) {
-      set({ toast: error instanceof Error ? error.message : 'Wallet connection failed' });
+      set({ toast: error instanceof Error ? error.message : 'Passkey backup unavailable.' });
     }
   },
 
   generatePresenceProof: async () => {
     const park = parkById(get().selectedParkId ?? '');
     if (!park) {
-      set({ toast: 'Enter a park to prove presence.' });
+      set({ toast: 'Enter a park to confirm you are here.' });
       return;
     }
     const gps = worldToGps(get().player.x, get().player.y, park);
-    const proof = await proveParkPresence(
+    const sponsored = await proveParkPresence(
       {
         parkId: park.id,
         lat: gps.lat,
@@ -518,14 +534,19 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         bounds: park.bounds,
         epoch: 1,
       },
-      get().midnight,
+      get().backendLive,
     );
+    const proof = sponsored.proof;
     let profile = get().profile;
-    if (proof.verified) profile = award(profile, 'zk-guardian', 70);
+    if (proof.verified && sponsored.receipt.accepted) profile = award(profile, 'zk-guardian', 70);
     saveJson('profile', profile);
-    set({ lastProof: proof, profile, toast: proof.verified ? 'ZK presence verified' : 'Presence proof failed' });
+    set({
+      lastProof: proof,
+      profile,
+      toast: proof.verified && sponsored.receipt.accepted ? 'You are here. Protected and free.' : 'Could not confirm this park visit.',
+    });
     if (proof.verified) {
-      get().sendChat(`${profile.name} disclosed a ZK Guardian badge.`, 'badge', { badgeId: 'zk-guardian' });
+      get().sendChat(`${profile.name} shared a park visit badge.`, 'badge', { badgeId: 'zk-guardian' });
     }
   },
 
@@ -534,10 +555,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       set({ toast: 'Badge not yet earned.' });
       return;
     }
-    const proof = await discloseBadge(badgeId);
+    const sponsored = await discloseBadge(badgeId, get().backendLive);
     const badge = BADGES.find((item) => item.id === badgeId);
-    set({ lastProof: proof, toast: `Disclosed ${badge?.name ?? badgeId}` });
-    get().sendChat(`${get().profile.name} selectively disclosed ${badge?.name ?? badgeId}.`, 'badge', { badgeId });
+    set({ lastProof: sponsored.proof, toast: `Shared ${badge?.name ?? badgeId}` });
+    get().sendChat(`${get().profile.name} shared ${badge?.name ?? badgeId}.`, 'badge', { badgeId });
   },
 
   setToast: (toast) => set({ toast }),
