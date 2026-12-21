@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { formatMiles } from '../../shared/location.ts';
+import { resolveStateQuery, stateByName, US_STATES } from '../../shared/states.ts';
 import { basemapStyle, type BasemapId } from '../lib/basemap.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 
@@ -11,13 +12,15 @@ export function AtlasStage() {
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const parks = useParcumStore((s) => s.parks);
   const nearbyParks = useParcumStore((s) => s.nearbyParks);
-  const userLocation = useParcumStore((s) => s.userLocation);
+  const cameraTarget = useParcumStore((s) => s.cameraTarget);
   const questLabel = useParcumStore((s) => s.questLabel);
+  const activeState = useParcumStore((s) => s.activeState);
   const enterPark = useParcumStore((s) => s.enterPark);
   const searchParksInArea = useParcumStore((s) => s.searchParksInArea);
+  const exploreState = useParcumStore((s) => s.exploreState);
+  const exploreQuery = useParcumStore((s) => s.exploreQuery);
   const query = useParcumStore((s) => s.query);
   const setQuery = useParcumStore((s) => s.setQuery);
-  const searchRemoteParks = useParcumStore((s) => s.searchRemoteParks);
   const [basemap, setBasemap] = useState<BasemapId>('satellite');
   const [areaDirty, setAreaDirty] = useState(false);
 
@@ -47,6 +50,41 @@ export function AtlasStage() {
     map.on('moveend', () => {
       if (map.getZoom() >= 9) setAreaDirty(true);
     });
+    map.on('load', () => {
+      void fetch('/us-states.json')
+        .then((response) => response.json())
+        .then((data) => {
+          if (map.getSource('states')) return;
+          map.addSource('states', { type: 'geojson', data });
+          map.addLayer({
+            id: 'state-fill',
+            type: 'fill',
+            source: 'states',
+            paint: { 'fill-color': '#f3d48a', 'fill-opacity': 0.02 },
+          });
+          map.addLayer({
+            id: 'state-line',
+            type: 'line',
+            source: 'states',
+            paint: { 'line-color': '#f3d48a', 'line-width': 1.1, 'line-opacity': 0.45 },
+          });
+        })
+        .catch(() => undefined);
+    });
+    map.on('mousemove', 'state-fill', (event) => {
+      const name = event.features?.[0]?.properties?.name;
+      map.getCanvas().style.cursor = name ? 'pointer' : '';
+      if (typeof name === 'string') map.setFilter('state-line', ['==', ['get', 'name'], name]);
+    });
+    map.on('mouseleave', 'state-fill', () => {
+      map.getCanvas().style.cursor = '';
+      map.setFilter('state-line', null);
+    });
+    map.on('click', 'state-fill', (event) => {
+      const name = event.features?.[0]?.properties?.name;
+      const state = typeof name === 'string' ? stateByName(name) : undefined;
+      if (state) void exploreState(state.code);
+    });
     mapRef.current = map;
     return () => {
       markersRef.current.forEach((marker) => marker.remove());
@@ -58,15 +96,15 @@ export function AtlasStage() {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !userLocation) return;
+    if (!map || !cameraTarget) return;
     let flown = false;
     const fly = () => {
       if (flown || !mapRef.current) return;
       flown = true;
       map.flyTo({
-        center: [userLocation.lng, userLocation.lat],
-        zoom: 11.2,
-        pitch: 28,
+        center: [cameraTarget.lng, cameraTarget.lat],
+        zoom: cameraTarget.zoom,
+        pitch: cameraTarget.zoom < 7 ? 0 : 28,
         speed: 0.7,
         curve: 1.4,
         essential: true,
@@ -83,7 +121,7 @@ export function AtlasStage() {
       map.off('load', fly);
       map.off('idle', fly);
     };
-  }, [userLocation]);
+  }, [cameraTarget]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -104,8 +142,15 @@ export function AtlasStage() {
         return new maplibregl.Marker({ element: el }).setLngLat([park.lng, park.lat]).addTo(map);
       });
     };
-    if (map.loaded()) place();
-    else map.once('load', place);
+    place();
+    map.on('load', place);
+    const retry = window.setInterval(place, 500);
+    const stop = window.setTimeout(() => window.clearInterval(retry), 3000);
+    return () => {
+      window.clearInterval(retry);
+      window.clearTimeout(stop);
+      map.off('load', place);
+    };
   }, [nearbyParks, parks, enterPark, basemap]);
 
   const list = nearbyParks.length ? nearbyParks : [];
@@ -116,16 +161,32 @@ export function AtlasStage() {
       <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-3">
         <div className="panel pointer-events-auto w-full max-w-xl rounded-3xl p-3">
           {questLabel && <p className="display text-sm text-[var(--gold)]">{questLabel}</p>}
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap gap-2">
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (resolveStateQuery(e.target.value)) void exploreQuery(e.target.value);
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void searchRemoteParks();
+                if (e.key === 'Enter') void exploreQuery();
               }}
               placeholder="Search any US park, city, or state"
-              className="flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-2 text-sm outline-none"
+              className="min-w-[12rem] flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-2 text-sm outline-none"
             />
+            <select
+              aria-label="Choose a state"
+              className="rounded-full border border-[var(--line)] bg-[#0b1c16] px-3 py-2 text-sm"
+              value={activeState ?? ''}
+              onChange={(e) => void exploreState(e.target.value)}
+            >
+              <option value="">All States</option>
+              {US_STATES.map((state) => (
+                <option key={state.code} value={state.code}>
+                  {state.name}
+                </option>
+              ))}
+            </select>
             <button className={`chip ${basemap === 'satellite' ? 'active' : ''}`} onClick={() => setBasemap('satellite')}>
               Satellite
             </button>
@@ -148,9 +209,9 @@ export function AtlasStage() {
           )}
         </div>
       </div>
-      {list.length > 0 && (
+      {(list.length > 0 || activeState) && (
         <div className="panel absolute bottom-24 left-3 z-10 max-h-[38vh] w-[min(92vw,320px)] overflow-auto rounded-3xl p-3">
-          <p className="text-xs text-[var(--muted)]">{list.length} real parks nearby</p>
+          <p className="text-xs text-[var(--muted)]">{list.length ? `${list.length} real parks nearby` : 'No parks found in this state yet'}</p>
           {list.slice(0, 12).map((park) => (
             <button key={park.id} className="mt-2 block w-full rounded-2xl border border-[var(--line)] p-2 text-left" onClick={() => enterPark(park.slug)}>
               <strong className="text-sm">{park.name}</strong>

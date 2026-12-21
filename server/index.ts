@@ -12,6 +12,7 @@ import { normalizeUsername, usernameCandidates } from '../shared/username';
 import { chooseLaunchLocation, formatMiles, isFiniteCoord } from '../shared/location';
 import { clampRadius, mergeNearbyParks, overpassNearbyQuery, parkFromOverpass, type OverpassElement } from '../shared/nearby';
 import { catalogParks, PARKS, registerPark } from '../shared/parks';
+import { US_STATES } from '../shared/states';
 import type { FinalizedTransaction } from '../shared/midnightTx';
 import type { ChatMessage, Explorer, Park } from '../shared/types';
 import {
@@ -361,6 +362,48 @@ app.get('/api/parks/nearby', async (req, res) => {
   const parks = mergeNearbyParks(PARKS, discovered, { lat, lng }, radiusMeters, formatMiles);
   nearbyCache.set(key, { at: Date.now(), parks });
   res.json(parks);
+});
+
+app.get('/api/parks/state', async (req, res) => {
+  const code = String(req.query.state ?? '').trim().toUpperCase();
+  const state = US_STATES.find((item) => item.code === code);
+  if (!state) {
+    res.status(400).json({ error: 'Choose a US state.' });
+    return;
+  }
+  const curated = PARKS.filter((park) => park.state === state.code);
+  let local: Park[] = [];
+  try {
+    const params = new URLSearchParams({
+      q: `park, ${state.name}`,
+      format: 'jsonv2',
+      addressdetails: '1',
+      limit: '30',
+      countrycodes: 'us',
+    });
+    const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ParcumParkDiscovery/1.0 (https://github.com/eduardstrada7-hanot/Parcum)',
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (response.ok) {
+      const results = (await response.json()) as NominatimResult[];
+      local = results
+        .map(parkFromNominatim)
+        .filter((park): park is Park => Boolean(park))
+        .filter((park) => park.state === state.code || park.state === 'US')
+        .filter((park) => !/^park$/i.test(park.name.trim()))
+        .filter((park) => /(park|garden|square|green|commons|plaza|preserve|playground|trail)/i.test(park.name))
+        .filter((park) => !/(department|university|college|commission|authority|school|zoo)/i.test(park.name));
+      for (const park of local) registerPark(park);
+    }
+  } catch {
+    local = [];
+  }
+  const merged = mergeNearbyParks(curated, local, { lat: state.lat, lng: state.lng }, 2_000_000, formatMiles);
+  res.json(merged);
 });
 
 app.get('/api/parks/:slug/geometry', async (req, res) => {

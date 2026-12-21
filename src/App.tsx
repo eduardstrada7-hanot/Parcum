@@ -36,6 +36,7 @@ export default function App() {
   const recenterOnMe = useParcumStore((s) => s.recenterOnMe);
   const parks = useParcumStore((s) => s.parks);
   const park = parks.find((item) => item.id === parkId);
+  const questLabel = useParcumStore((s) => s.questLabel);
   const level = levelFromXp(profile.xp);
 
   useEffect(() => {
@@ -72,7 +73,7 @@ export default function App() {
           <div>
             <p className="display text-sm text-[var(--gold)]">PARCUM</p>
             <p className="text-xs text-[var(--muted)]">
-              {stage === 'park' ? `${park?.name ?? 'Park'} · ${park?.city ?? ''}` : 'United States parks'}
+              {stage === 'park' ? `${park?.name ?? 'Park'} · ${park?.city ?? ''}` : questLabel ?? 'United States parks'}
             </p>
           </div>
           <div className="flex items-center gap-2">

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { catalogParks, parkById, parkBySlug, registerPark, registerParks } from '../../shared/parks.ts';
+import { catalogParks, PARKS, parkById, parkBySlug, registerPark, registerParks } from '../../shared/parks.ts';
 import { filterCatalog } from '../../shared/search.ts';
 import { BADGES } from '../../shared/badges.ts';
 import { gpsToWorld, nearestPark, worldToGps, WORLD_HEIGHT, WORLD_WIDTH } from '../../shared/geo.ts';
@@ -7,6 +7,7 @@ import type { ParkGeometry } from '../../shared/geometry.ts';
 import { guestNickname } from '../../shared/guest.ts';
 import { chooseLaunchLocation, questBanner, type LocatedPlace } from '../../shared/location.ts';
 import type { NearbyPark } from '../../shared/nearby.ts';
+import { resolveStateQuery, shouldIgnoreLaunchLocation, stateByCode } from '../../shared/states.ts';
 import type {
   Activity,
   ActivityCategory,
@@ -120,9 +121,14 @@ interface ParcumState {
   continueAsGuest: (nickname?: string) => Promise<boolean>;
   continueWithGoogle: (credential?: string) => Promise<boolean>;
   beginQuest: () => Promise<void>;
-  searchParksInArea: (lat: number, lng: number) => Promise<void>;
+  searchParksInArea: (lat: number, lng: number, fromLaunch?: boolean) => Promise<void>;
   loadParkGeometry: (slug: string) => Promise<void>;
   recenterOnMe: () => void;
+  locationLocked: boolean;
+  activeState: string | null;
+  cameraTarget: { lat: number; lng: number; zoom: number; nonce: number } | null;
+  exploreState: (code: string) => Promise<void>;
+  exploreQuery: (query?: string) => Promise<void>;
 }
 
 const defaultProfile: Profile = {
@@ -200,6 +206,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   parkGeometry: {},
   heading: 0,
   recenterNonce: 0,
+  locationLocked: false,
+  activeState: null,
+  cameraTarget: null,
   usernameSuggestions: [],
   toast: null,
   visitedParks: loadJson('visited', []),
@@ -511,6 +520,75 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     }
   },
 
+  exploreState: async (code) => {
+    if (!code) {
+      set({
+        activeState: null,
+        locationLocked: false,
+        query: '',
+        cameraTarget: { lat: 39.8, lng: -98.5, zoom: 3.6, nonce: Date.now() },
+        questLabel: 'United States parks',
+      });
+      return;
+    }
+    const state = stateByCode(code);
+    if (!state) return;
+    set({
+      locationLocked: true,
+      activeState: state.code,
+      query: state.name,
+      questLabel: state.name,
+      cameraTarget: { lat: state.lat, lng: state.lng, zoom: state.zoom, nonce: Date.now() },
+      stage: 'usa',
+    });
+    try {
+      const parks = get().backendLive
+        ? ((await backend.stateParks(state.code)) as unknown as NearbyPark[])
+        : PARKS.filter((park) => park.state === state.code).map((park) => ({ ...park, meters: 0, distanceLabel: state.code }));
+      for (const park of parks) registerPark(park);
+      set({ nearbyParks: parks, parks: catalogParks() });
+    } catch {
+      const parks = PARKS.filter((park) => park.state === state.code).map((park) => ({
+        ...park,
+        meters: 0,
+        distanceLabel: state.code,
+      }));
+      set({ nearbyParks: parks, toast: `Showing curated parks in ${state.name}.` });
+    }
+  },
+
+  exploreQuery: async (raw) => {
+    const query = (raw ?? get().query).trim();
+    if (!query) return;
+    const state = resolveStateQuery(query);
+    if (state) {
+      await get().exploreState(state.code);
+      return;
+    }
+    const cityPark = get().parks.find((park) => park.city.toLowerCase() === query.toLowerCase());
+    if (cityPark) {
+      set({
+        locationLocked: true,
+        activeState: cityPark.state,
+        questLabel: `${cityPark.city}, ${cityPark.state}`,
+        cameraTarget: { lat: cityPark.lat, lng: cityPark.lng, zoom: 11, nonce: Date.now() },
+      });
+      await get().searchParksInArea(cityPark.lat, cityPark.lng);
+      return;
+    }
+    set({ locationLocked: true });
+    await get().searchRemoteParks();
+    const found = get().parks.find((park) => park.name.toLowerCase().includes(query.toLowerCase()) || park.city.toLowerCase().includes(query.toLowerCase()));
+    if (found) {
+      set({
+        activeState: found.state,
+        questLabel: `${found.city}, ${found.state}`,
+        cameraTarget: { lat: found.lat, lng: found.lng, zoom: 11, nonce: Date.now() },
+      });
+      await get().searchParksInArea(found.lat, found.lng);
+    }
+  },
+
   beginQuest: async () => {
     const gps = await new Promise<LocatedPlace | null>((resolve) => {
       if (!navigator.geolocation) {
@@ -544,6 +622,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         ip = null;
       }
     }
+    if (shouldIgnoreLaunchLocation(get().locationLocked)) return;
     const place = chooseLaunchLocation(gps, ip);
     if (gps && get().backendLive) {
       try {
@@ -554,19 +633,22 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         // keep GPS coordinates with a generic label
       }
     }
+    if (shouldIgnoreLaunchLocation(get().locationLocked)) return;
     set({
       userLocation: place,
       questLabel: questBanner(place),
+      cameraTarget: { lat: place.lat, lng: place.lng, zoom: 11.2, nonce: Date.now() },
       stage: 'usa',
       panel: 'none',
     });
-    await get().searchParksInArea(place.lat, place.lng);
+    await get().searchParksInArea(place.lat, place.lng, true);
   },
 
-  searchParksInArea: async (lat, lng) => {
+  searchParksInArea: async (lat, lng, fromLaunch = false) => {
     if (!get().backendLive) return;
     try {
       const parks = (await backend.nearby(lat, lng)) as unknown as NearbyPark[];
+      if (fromLaunch && shouldIgnoreLaunchLocation(get().locationLocked)) return;
       for (const park of parks) registerPark(park);
       set({
         nearbyParks: parks,

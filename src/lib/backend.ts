@@ -72,6 +72,7 @@ export const backend = {
     request<{ city: string; state: string }>(`/api/geo/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`),
   nearby: (lat: number, lng: number, radiusMeters = 8000) =>
     request<Array<Record<string, unknown>>>(`/api/parks/nearby?${new URLSearchParams({ lat: String(lat), lng: String(lng), radiusMeters: String(radiusMeters) })}`),
+  stateParks: (state: string) => request<Array<Record<string, unknown>>>(`/api/parks/state?state=${encodeURIComponent(state)}`),
   geometry: (slug: string, bounds?: { south: number; west: number; north: number; east: number }) =>
     request<{ slug: string; source: string; features: unknown[] }>(
       `/api/parks/${encodeURIComponent(slug)}/geometry${bounds ? `?${new URLSearchParams({ south: String(bounds.south), west: String(bounds.west), north: String(bounds.north), east: String(bounds.east) })}` : ''}`,
