@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Map, MessageCircle, QrCode, Shield, UserRound } from 'lucide-react';
 import { levelFromXp } from '../shared/levels.ts';
-import { GlobeStage } from './components/GlobeStage.tsx';
+import { AtlasStage } from './components/AtlasStage.tsx';
 import { Joystick } from './components/Joystick.tsx';
 import { ParkWorld } from './components/ParkWorld.tsx';
 import {
@@ -13,7 +13,6 @@ import {
   QrPanel,
   ScanPanel,
 } from './components/Panels.tsx';
-import { UsaMapStage } from './components/UsaMapStage.tsx';
 import { useParcumStore } from './store/useParcumStore.ts';
 
 export default function App() {
@@ -33,6 +32,8 @@ export default function App() {
   const setKey = useParcumStore((s) => s.setKey);
   const profile = useParcumStore((s) => s.profile);
   const authUser = useParcumStore((s) => s.authUser);
+  const continueAsGuest = useParcumStore((s) => s.continueAsGuest);
+  const recenterOnMe = useParcumStore((s) => s.recenterOnMe);
   const parks = useParcumStore((s) => s.parks);
   const park = parks.find((item) => item.id === parkId);
   const level = levelFromXp(profile.xp);
@@ -66,7 +67,7 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      {stage !== 'globe' && (
+      {(
         <header className="panel absolute inset-x-2 top-2 z-30 flex items-center justify-between gap-2 rounded-2xl px-3 py-2">
           <div>
             <p className="display text-sm text-[var(--gold)]">PARCUM</p>
@@ -85,25 +86,32 @@ export default function App() {
                 {walkMode === 'gps' ? 'GPS on' : 'Use GPS'}
               </button>
             )}
+            {!authUser && (
+              <button className="ghost-btn !px-3 !py-1 text-sm" onClick={() => void continueAsGuest()}>
+                Continue as Guest
+              </button>
+            )}
             <button className="gold-btn !px-3 !py-1 text-sm" onClick={() => setPanel('profile')}>
-              {authUser && !authUser.guest ? `${authUser.displayName} · Lv ${level.level} · ${profile.xp} XP` : 'Sign Up / Sign In'}
+              {authUser ? `${authUser.displayName} · ${authUser.guest ? 'Guest · ' : ''}Lv ${level.level} · ${profile.xp} XP` : 'Sign Up / Sign In'}
             </button>
           </div>
         </header>
       )}
 
-      <div className={stage === 'globe' ? 'h-full' : 'h-full pt-16'}>
-        {stage === 'globe' && <GlobeStage />}
-        {stage === 'usa' && <UsaMapStage />}
+      <div className="h-full pt-16">
+        {stage !== 'park' && <AtlasStage />}
         {stage === 'park' && (
           <div className="relative h-full w-full">
             <ParkWorld />
-            <div className="pointer-events-none absolute left-3 top-3">
+            <div className="absolute left-3 top-3 z-10 flex flex-col gap-2">
               <div className="panel rounded-2xl px-3 py-2">
                 <p className="text-xs text-[var(--muted)]">
                   {walkMode === 'gps' ? 'GPS walk' : 'Walk simulator'} · {gpsStatus}
                 </p>
               </div>
+              <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => recenterOnMe()}>
+                Recenter on Me
+              </button>
             </div>
             <div className="absolute bottom-24 left-3 md:bottom-8">
               <Joystick />
@@ -127,7 +135,7 @@ export default function App() {
         <div className="panel absolute left-1/2 top-16 z-40 -translate-x-1/2 rounded-full px-4 py-2 text-sm">{toast}</div>
       )}
 
-      {stage !== 'globe' && (
+      {(
         <nav className="hud-safe panel absolute inset-x-2 bottom-2 z-30 flex items-center justify-around rounded-3xl px-1 py-2">
           <button className="ghost-btn flex flex-col items-center !px-2 !py-1 text-[10px]" onClick={() => useParcumStore.getState().enterUsa()}>
             <Map size={16} /> Parks

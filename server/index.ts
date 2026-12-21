@@ -6,6 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { dedupeDiscoveredParks, parkFromNominatim, nominatimSearchUrl, type NominatimResult } from '../shared/discover';
+import { fallbackParkGeometry, geometryFromOverpass, overpassGeometryQuery, type ParkGeometry } from '../shared/geometry';
+import { guestNickname } from '../shared/guest';
+import { normalizeUsername, usernameCandidates } from '../shared/username';
+import { chooseLaunchLocation, formatMiles, isFiniteCoord } from '../shared/location';
+import { clampRadius, mergeNearbyParks, overpassNearbyQuery, parkFromOverpass, type OverpassElement } from '../shared/nearby';
 import { catalogParks, PARKS, registerPark } from '../shared/parks';
 import type { FinalizedTransaction } from '../shared/midnightTx';
 import type { ChatMessage, Explorer, Park } from '../shared/types';
@@ -26,6 +31,9 @@ import { databaseKind, query, startDatabase } from './db';
 import { seedIfEmpty } from './seed';
 import { canReceiveChat } from './realtime';
 import { evaluateRewards, rewardShowcase } from './rewards';
+import { exchangeGoogleCode, googleConfigured, googleSetupMessage, usernameFromGoogle, verifyGoogleIdToken, type GoogleProfile } from './google';
+import { fetchOsmMap, geometryFromOsmXml, parksFromOsmXml } from './osm';
+import { queryOverpass } from './overpass';
 import { sponsorFinalizedTransaction } from './sponsor';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -34,6 +42,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 
 const app = express();
+app.set('trust proxy', true);
 app.use(express.json({ limit: '200kb' }));
 
 const writeBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -118,8 +127,290 @@ app.post('/api/midnight/sponsor', async (req, res) => {
   res.status(receipt.accepted ? 200 : 400).json(receipt);
 });
 
+app.get('/api/auth/providers', (_req, res) => {
+  const google = googleConfigured();
+  res.json({
+    google,
+    googleClientId: google ? process.env.GOOGLE_CLIENT_ID : null,
+    message: google ? null : googleSetupMessage(),
+  });
+});
+
+async function uniqueGoogleUsername(email: string): Promise<string> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const username = usernameFromGoogle(email, attempt);
+    const taken = await query('SELECT id FROM users WHERE username = $1', [username]);
+    if (!taken.length) return username;
+  }
+  return `${usernameFromGoogle(email)}${Date.now().toString().slice(-4)}`;
+}
+
+async function signInWithGoogle(req: express.Request, res: express.Response, profile: GoogleProfile) {
+  const existing = await userFromRequest(req);
+  const byGoogle = (await query<{ id: string }>('SELECT id FROM users WHERE google_sub = $1 OR email = $2', [profile.sub, profile.email]))[0];
+  let userId = byGoogle?.id;
+  if (!userId && existing?.guest) {
+    userId = existing.id;
+    await query(
+      `UPDATE users SET username = $1, email = $2, display_name = $3, google_sub = $4, avatar_url = $5, is_guest = 0 WHERE id = $6`,
+      [await uniqueGoogleUsername(profile.email), profile.email, profile.name, profile.sub, profile.picture, userId],
+    );
+  } else if (!userId) {
+    userId = newId('user');
+    await query(
+      `INSERT INTO users (id, username, email, display_name, password_hash, password_salt, archetype, bio, avatar_hue, avatar_url, google_sub, xp, is_guest, privacy_shield, created_at)
+       VALUES ($1,$2,$3,$4,NULL,NULL,'Explorer','Walking parks with Google.',142,$5,$6,40,0,1,$7)`,
+      [userId, await uniqueGoogleUsername(profile.email), profile.email, profile.name, profile.picture, profile.sub, Date.now()],
+    );
+  } else {
+    await query('UPDATE users SET google_sub = COALESCE(google_sub, $1), avatar_url = COALESCE(avatar_url, $2), display_name = COALESCE(NULLIF(display_name, \'\'), $3) WHERE id = $4', [
+      profile.sub,
+      profile.picture,
+      profile.name,
+      userId,
+    ]);
+  }
+  const token = await createSession(userId);
+  setSessionCookie(res, token);
+  return userFromRequest({ headers: { cookie: `parcum_session=${token}` } } as express.Request);
+}
+
+function googleRedirectUri(req: express.Request): string {
+  if (process.env.GOOGLE_REDIRECT_URI?.trim()) return process.env.GOOGLE_REDIRECT_URI.trim();
+  const host = req.get('host') ?? '127.0.0.1:4173';
+  const proto = req.protocol === 'https' ? 'https' : 'http';
+  return `${proto}://${host}/api/auth/google/callback`;
+}
+
+app.post('/api/auth/google', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  if (!googleConfigured()) {
+    res.status(503).json({ error: googleSetupMessage() });
+    return;
+  }
+  try {
+    const profile = await verifyGoogleIdToken(String(req.body?.credential ?? ''));
+    const user = await signInWithGoogle(req, res, profile);
+    res.json({ user });
+  } catch (error) {
+    res.status(401).json({ error: error instanceof Error ? error.message : 'Google sign-in failed.' });
+  }
+});
+
+app.get('/api/auth/google', (req, res) => {
+  if (!googleConfigured() || !process.env.GOOGLE_CLIENT_SECRET?.trim()) {
+    res.redirect(`/?google=setup`);
+    return;
+  }
+  const state = randomBytes(16).toString('hex');
+  res.setHeader('Set-Cookie', `parcum_google_state=${state}; HttpOnly; Path=/; SameSite=Lax; Max-Age=600`);
+  const params = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID!.trim(),
+    redirect_uri: googleRedirectUri(req),
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account',
+  });
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  if (!googleConfigured()) {
+    res.redirect('/?google=setup');
+    return;
+  }
+  const cookie = String(req.headers.cookie ?? '');
+  const expected = cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith('parcum_google_state='))?.slice('parcum_google_state='.length);
+  if (!expected || expected !== req.query.state || typeof req.query.code !== 'string') {
+    res.redirect('/?google=failed');
+    return;
+  }
+  try {
+    const profile = await exchangeGoogleCode(req.query.code, googleRedirectUri(req));
+    await signInWithGoogle(req, res, profile);
+    res.redirect('/');
+  } catch {
+    res.redirect('/?google=failed');
+  }
+});
+
+app.get('/api/geo/reverse', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!isFiniteCoord(lat, lng)) {
+    res.status(400).json({ error: 'Choose a real location.' });
+    return;
+  }
+  try {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      format: 'jsonv2',
+      zoom: '10',
+    });
+    const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ParcumParkDiscovery/1.0 (https://github.com/eduardstrada7-hanot/Parcum)',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    const payload = (await response.json()) as { address?: { city?: string; town?: string; village?: string; state?: string } };
+    const city = payload.address?.city || payload.address?.town || payload.address?.village || 'Nearby';
+    const state = payload.address?.state || 'US';
+    res.json({ city, state });
+  } catch {
+    res.json({ city: 'Nearby', state: 'US' });
+  }
+});
+
+app.get('/api/geo/locate', async (req, res) => {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
+  const realIp = String(req.headers['x-real-ip'] ?? '').trim();
+  const raw = (forwarded || realIp || req.socket.remoteAddress || '').replace('::ffff:', '');
+  const local = !raw || raw === '127.0.0.1' || raw === '::1' || raw.startsWith('10.') || raw.startsWith('192.168.') || /^172\.(1[6-9]|2\d|3[0-1])\./.test(raw);
+  try {
+    const url = local ? 'https://ipwho.is/' : `https://ipwho.is/${encodeURIComponent(raw)}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    const payload = (await response.json()) as { success?: boolean; latitude?: number; longitude?: number; city?: string; region_code?: string; region?: string };
+    if (payload.success && isFiniteCoord(Number(payload.latitude), Number(payload.longitude))) {
+      res.json({
+        lat: Number(payload.latitude),
+        lng: Number(payload.longitude),
+        city: payload.city || 'Your city',
+        state: payload.region_code || payload.region || 'US',
+        source: 'ip',
+      });
+      return;
+    }
+  } catch {
+    // fall through
+  }
+  const fallback = chooseLaunchLocation(null, null);
+  res.json({ ...fallback, source: 'fallback' });
+});
+
 app.get('/api/parks', (_req, res) => {
   res.json(catalogParks());
+});
+
+const nearbyCache = new Map<string, { at: number; parks: unknown[] }>();
+
+app.get('/api/parks/nearby', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  const radiusMeters = clampRadius(Number(req.query.radiusMeters ?? 8000));
+  if (!isFiniteCoord(lat, lng)) {
+    res.status(400).json({ error: 'Choose a real location.' });
+    return;
+  }
+  const key = `${lat.toFixed(3)}:${lng.toFixed(3)}:${radiusMeters}`;
+  const cached = nearbyCache.get(key);
+  if (cached && Date.now() - cached.at < 1000 * 60 * 30) {
+    res.json(cached.parks);
+    return;
+  }
+  let discovered: Park[] = [];
+  try {
+    const payload = await queryOverpass<{ elements?: OverpassElement[] }>(overpassNearbyQuery(lat, lng, radiusMeters));
+    discovered = (payload.elements ?? [])
+      .map((element) => parkFromOverpass(element, 'Local', 'US'))
+      .filter((park): park is NonNullable<typeof park> => Boolean(park));
+    for (const park of discovered) registerPark(park);
+  } catch {
+    discovered = [];
+  }
+  if (discovered.length === 0) {
+    try {
+      const delta = Math.min(0.08, radiusMeters / 111_000);
+      const params = new URLSearchParams({
+        q: 'park',
+        format: 'jsonv2',
+        addressdetails: '1',
+        limit: '30',
+        countrycodes: 'us',
+        bounded: '1',
+        viewbox: `${lng - delta},${lat + delta},${lng + delta},${lat - delta}`,
+      });
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'ParcumParkDiscovery/1.0 (https://github.com/eduardstrada7-hanot/Parcum)',
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.ok) {
+        const results = (await response.json()) as NominatimResult[];
+        discovered = results.map(parkFromNominatim).filter((park): park is Park => Boolean(park));
+      }
+    } catch {
+      discovered = [];
+    }
+  }
+  if (discovered.length === 0) {
+    try {
+      const delta = 0.02;
+      const xml = await fetchOsmMap({ south: lat - delta, west: lng - delta, north: lat + delta, east: lng + delta });
+      discovered = parksFromOsmXml(xml, 'Local', 'US');
+    } catch {
+      discovered = [];
+    }
+  }
+  for (const park of discovered) registerPark(park);
+  const parks = mergeNearbyParks(PARKS, discovered, { lat, lng }, radiusMeters, formatMiles);
+  nearbyCache.set(key, { at: Date.now(), parks });
+  res.json(parks);
+});
+
+app.get('/api/parks/:slug/geometry', async (req, res) => {
+  const park = catalogParks().find((item) => item.slug === req.params.slug);
+  const bounds = park?.bounds ?? {
+    south: Number(req.query.south),
+    west: Number(req.query.west),
+    north: Number(req.query.north),
+    east: Number(req.query.east),
+  };
+  if (![bounds.south, bounds.west, bounds.north, bounds.east].every(Number.isFinite) || bounds.north <= bounds.south || bounds.east <= bounds.west) {
+    res.status(404).json({ error: 'That park is not on the map yet.' });
+    return;
+  }
+  const cached = (await query<{ payload: string; fetched_at: number }>('SELECT payload, fetched_at FROM park_geometry WHERE slug = $1', [req.params.slug]))[0];
+  if (cached && Date.now() - Number(cached.fetched_at) < 1000 * 60 * 60 * 24 * 14) {
+    const geometry = JSON.parse(cached.payload) as ParkGeometry;
+    res.json({ ...geometry, source: 'cache' });
+    return;
+  }
+  try {
+    let geometry: ParkGeometry | null = null;
+    try {
+      const payload = await queryOverpass<{ elements?: Array<Record<string, unknown>> }>(overpassGeometryQuery(bounds));
+      geometry = geometryFromOverpass(req.params.slug, (payload.elements ?? []) as never);
+    } catch {
+      geometry = null;
+    }
+    if (!geometry || geometry.features.length === 0) {
+      const xml = await fetchOsmMap(bounds);
+      geometry = geometryFromOsmXml(req.params.slug, xml);
+    }
+    if (geometry.features.length === 0) throw new Error('empty geometry');
+    await query(
+      `INSERT INTO park_geometry (slug, payload, fetched_at) VALUES ($1, $2, $3)
+       ON CONFLICT (slug) DO UPDATE SET payload = $2, fetched_at = $3`,
+      [req.params.slug, JSON.stringify(geometry), Date.now()],
+    );
+    res.json(geometry);
+  } catch {
+    if (cached) {
+      res.json({ ...(JSON.parse(cached.payload) as ParkGeometry), source: 'cache' });
+      return;
+    }
+    if (!park) {
+      res.status(502).json({ error: 'Park geometry is temporarily unavailable.' });
+      return;
+    }
+    res.json(fallbackParkGeometry(park));
+  }
 });
 
 const searchCache = new Map<string, { at: number; parks: Park[] }>();
@@ -169,24 +460,53 @@ app.get('/api/auth/me', async (req, res) => {
   res.json({ user: user ? publicUser(user) : null });
 });
 
+async function usernameTaken(username: string): Promise<boolean> {
+  const rows = await query('SELECT id FROM users WHERE username = $1', [username]);
+  return rows.length > 0;
+}
+
+async function suggestUsernames(username: string): Promise<string[]> {
+  const suggestions: string[] = [];
+  for (const candidate of usernameCandidates(username)) {
+    if (candidate.length < 3 || candidate === username) continue;
+    if (!(await usernameTaken(candidate))) suggestions.push(candidate);
+    if (suggestions.length === 4) break;
+  }
+  return suggestions;
+}
+
+app.get('/api/auth/check-username', async (req, res) => {
+  const username = normalizeUsername(String(req.query.username ?? ''));
+  if (username.length < 3) {
+    res.json({ available: false, suggestions: [] });
+    return;
+  }
+  const taken = await usernameTaken(username);
+  res.json({ available: !taken, suggestions: taken ? await suggestUsernames(username) : [] });
+});
+
 app.post('/api/auth/signup', async (req, res) => {
   if (!requireWrite(req, res)) return;
   if (!allowBurst(req, 'signup', 8, 60_000)) {
     res.status(429).json({ error: 'Please wait a moment before creating another account.' });
     return;
   }
-  const displayName = String(req.body?.displayName ?? '').trim();
-  const username = String(req.body?.username ?? '').trim().toLowerCase();
+  const username = normalizeUsername(String(req.body?.username ?? ''));
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
+  const displayName = String(req.body?.displayName ?? '').trim() || username;
   const archetype = String(req.body?.archetype ?? 'Explorer');
-  if (displayName.length < 2 || username.length < 3 || password.length < 8 || !email.includes('@')) {
-    res.status(400).json({ error: 'Use a display name, username, email, and a password of at least 8 characters.' });
+  if (username.length < 3 || password.length < 8 || !email.includes('@')) {
+    res.status(400).json({ error: 'Use a username, email, and a password of at least 8 characters.' });
     return;
   }
-  const taken = await query('SELECT id FROM users WHERE username = $1 OR email = $2', [username, email]);
-  if (taken.length) {
-    res.status(409).json({ error: 'That username or email is already taken.' });
+  if (await usernameTaken(username)) {
+    res.status(409).json({ error: 'That username is already taken.', suggestions: await suggestUsernames(username) });
+    return;
+  }
+  const emailTaken = await query('SELECT id FROM users WHERE email = $1', [email]);
+  if (emailTaken.length) {
+    res.status(409).json({ error: 'That email is already registered. Sign in with your email or username.' });
     return;
   }
   const { hash, salt } = hashPassword(password);
@@ -227,7 +547,7 @@ app.post('/api/auth/guest', async (req, res) => {
     res.status(429).json({ error: 'Please wait a moment before starting another guest visit.' });
     return;
   }
-  const displayName = String(req.body?.displayName ?? 'Guest Explorer').trim() || 'Guest Explorer';
+  const displayName = guestNickname(req.body?.displayName);
   const existing = await userFromRequest(req);
   if (existing) {
     res.json({ user: existing });

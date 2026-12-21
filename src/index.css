@@ -78,5 +78,64 @@ button { cursor: pointer; }
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 
+.park-beacon {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid #f6f0e4;
+  background: #f3d48a;
+  box-shadow: 0 0 16px rgba(243, 212, 138, 0.9);
+}
+
+.activity-beacon {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #f6f0e4;
+  border-radius: 999px;
+  background: #f3d48a;
+  box-shadow: 0 0 12px rgba(243, 212, 138, 0.85);
+  padding: 0;
+}
+
+.park-avatar {
+  z-index: 4;
+}
+
+.park-avatar {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  z-index: 4;
+}
+
+.park-avatar-body {
+  position: absolute;
+  inset: 6px;
+  border-radius: 999px;
+  background: #f3d48a;
+  box-shadow: 0 0 14px rgba(243, 212, 138, 0.8);
+}
+
+.park-avatar-cone {
+  position: absolute;
+  left: 8px;
+  top: -8px;
+  width: 12px;
+  height: 16px;
+  background: linear-gradient(180deg, rgba(155, 231, 190, 0.9), transparent);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  transform-origin: 50% 100%;
+}
+
+.park-avatar.walking .park-avatar-body {
+  animation: park-step 0.7s ease-in-out infinite;
+}
+
+@keyframes park-step {
+  50% { transform: translateY(-2px); }
+}
+
+.maplibregl-ctrl-attrib { font-size: 10px; }
+
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: rgba(224, 184, 90, 0.28); border-radius: 99px; }

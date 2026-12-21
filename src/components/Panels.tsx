@@ -179,13 +179,23 @@ export function ProfilePanel() {
   const signIn = useParcumStore((s) => s.signIn);
   const signOut = useParcumStore((s) => s.signOut);
   const upgradeGuest = useParcumStore((s) => s.upgradeGuest);
+  const continueAsGuest = useParcumStore((s) => s.continueAsGuest);
+  const continueWithGoogle = useParcumStore((s) => s.continueWithGoogle);
+  const checkUsername = useParcumStore((s) => s.checkUsername);
+  const usernameSuggestions = useParcumStore((s) => s.usernameSuggestions);
   const level = levelFromXp(profile.xp);
   const [mode, setMode] = useState<'signin' | 'signup'>('signup');
-  const [displayName, setDisplayName] = useState(profile.name);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [login, setLogin] = useState('');
+  const [guestName, setGuestName] = useState(profile.name);
+
+  useEffect(() => {
+    if (mode !== 'signup' || username.trim().length < 3) return;
+    const handle = window.setTimeout(() => void checkUsername(username), 280);
+    return () => window.clearTimeout(handle);
+  }, [username, mode, checkUsername]);
 
   return (
     <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
@@ -194,8 +204,17 @@ export function ProfilePanel() {
         <div className="mb-4 rounded-2xl border border-[var(--line)] p-3">
           <h3 className="display text-xl">{authUser?.guest ? 'Save your XP & Badges' : 'Sign Up / Sign In'}</h3>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            {authUser?.guest ? 'Create an account to keep this guest progress.' : 'Create a real explorer account or sign back in.'}
+            {authUser?.guest ? 'Create an account to keep this guest progress.' : 'Use email and a password, continue with Google, or walk in as a guest.'}
           </p>
+          <div className="mt-2 grid gap-2">
+            <button className="gold-btn" onClick={() => void continueWithGoogle()}>Continue with Google</button>
+            {!authUser && (
+              <>
+                <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Guest nickname" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                <button className="ghost-btn" onClick={() => void continueAsGuest(guestName)}>Continue as Guest</button>
+              </>
+            )}
+          </div>
           <div className="mt-2 flex gap-2">
             <button className={`chip ${mode === 'signup' ? 'active' : ''}`} onClick={() => setMode('signup')}>Sign Up</button>
             <button className={`chip ${mode === 'signin' ? 'active' : ''}`} onClick={() => setMode('signin')}>Sign In</button>
@@ -203,8 +222,16 @@ export function ProfilePanel() {
           <div className="mt-2 grid gap-2">
             {mode === 'signup' && (
               <>
-                <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                 <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+                {usernameSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {usernameSuggestions.map((suggestion) => (
+                      <button key={suggestion} className="chip" onClick={() => setUsername(suggestion)}>
+                        @{suggestion}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </>
             )}
@@ -217,8 +244,8 @@ export function ProfilePanel() {
               className="gold-btn"
               onClick={() => {
                 if (mode === 'signin') void signIn(login, password);
-                else if (authUser?.guest) void upgradeGuest({ displayName, username, email, password, archetype: profile.archetype });
-                else void signUp({ displayName, username, email, password, archetype: profile.archetype });
+                else if (authUser?.guest) void upgradeGuest({ displayName: username, username, email, password, archetype: profile.archetype });
+                else void signUp({ username, email, password });
               }}
             >
               {mode === 'signin' ? 'Sign In' : authUser?.guest ? 'Create Account' : 'Sign Up'}

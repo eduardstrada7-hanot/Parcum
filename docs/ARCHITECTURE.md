@@ -15,9 +15,9 @@ The client always boots from seeded parks and simulated explorers. If `/api/heal
 
 ## Spatial flow
 
-1. **Globe** — Three.js Earth with gold park beacons. Auto-zooms toward North America, or tap to descend.
-2. **USA map** — Zoom/pan the national map, cluster city beacons, and search any US park. Curated catalog covers 70+ iconic city parks, including Rittenhouse Square. Queries of 3+ characters also search OpenStreetMap Nominatim (`countrycodes=us`) through `/api/parks/search`, with debounce, cache, and offline fallback.
-3. **ARPG park** — Canvas 2.5D world generated from each park’s layout seed: plaza squares, lakefronts, linear promenades, forests, and meadows.
+1. **Globe and map** — MapLibre GL JS with globe projection, Esri satellite or dark topo tiles, and CARTO labels. On launch the app asks for GPS, falls back to `/api/geo/locate`, flies to that city, and loads nearby real parks from `/api/parks/nearby`.
+2. **Nearby parks** — OpenStreetMap Overpass results are merged with the curated catalog, deduped, and sorted by distance. Panning the map offers **Search parks in this area**.
+3. **ARPG park** — Each park loads real OSM geometry from `/api/parks/:slug/geometry`: boundary, paths, water, greens, trees, and amenities. The avatar follows GPS on those real paths, with a walk simulator and Recenter on Me for remote testing.
 
 Deep links: `/park/:parkSlug` and `parcum://park/:parkSlug`.
 
@@ -96,3 +96,11 @@ See `contracts/midnight/`:
 - `reputation_badges.compact` — selective badge disclosure
 
 The user-facing Privacy Shield speaks in plain language. Developers can expand **Inspect Midnight ZK Proof** to see private witness, disclosed state, and the sponsor receipt.
+
+## Accounts
+
+- `POST /api/auth/guest` starts a guest session with an optional nickname.
+- `POST /api/auth/signup` needs email, username, and password, defaults the display name to the username, and signs the user in immediately. No email verification is sent.
+- `GET /api/auth/check-username?username=` reports availability. A taken signup returns `suggestions`.
+- `POST /api/auth/signin` accepts email or username plus password.
+- Google sign-in uses `GET /api/auth/providers`, `POST /api/auth/google` for a Google Identity Services ID token, and `GET /api/auth/google` plus `/api/auth/google/callback` for the OAuth redirect. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. If they are unset, the API returns a setup message instead of failing the rest of the app.

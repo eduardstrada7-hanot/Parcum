@@ -6,6 +6,7 @@ export interface AuthUser {
   archetype: string;
   bio: string;
   avatarHue: number;
+  avatarUrl?: string | null;
   xp: number;
   guest: boolean;
   privacyShield: boolean;
@@ -25,7 +26,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const backend = {
   me: () => request<{ user: AuthUser | null }>('/api/auth/me'),
-  signup: (body: Record<string, string>) => request<{ user: AuthUser }>('/api/auth/signup', { method: 'POST', body: JSON.stringify(body) }),
+  signup: async (body: Record<string, string>) => {
+    const response = await fetch('/api/auth/signup', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = (await response.json().catch(() => ({}))) as { user?: AuthUser; error?: string; suggestions?: string[] };
+    if (!response.ok) {
+      const error = new Error(data.error || 'Request failed') as Error & { suggestions?: string[] };
+      error.suggestions = data.suggestions ?? [];
+      throw error;
+    }
+    return { user: data.user! };
+  },
+  checkUsername: (username: string) =>
+    request<{ available: boolean; suggestions: string[] }>(`/api/auth/check-username?username=${encodeURIComponent(username)}`),
   signin: (body: Record<string, string>) => request<{ user: AuthUser }>('/api/auth/signin', { method: 'POST', body: JSON.stringify(body) }),
   guest: (displayName: string) => request<{ user: AuthUser }>('/api/auth/guest', { method: 'POST', body: JSON.stringify({ displayName }) }),
   upgrade: (body: Record<string, string>) => request<{ user: AuthUser }>('/api/auth/upgrade', { method: 'POST', body: JSON.stringify(body) }),
@@ -48,4 +65,15 @@ export const backend = {
   addFriend: (username: string) => request<{ ok: boolean; status: string }>('/api/friends/add', { method: 'POST', body: JSON.stringify({ username }) }),
   acceptFriend: (id: string) => request<{ ok: boolean }>(`/api/friends/${id}/accept`, { method: 'POST', body: '{}' }),
   removeFriend: (id: string) => request<{ ok: boolean }>(`/api/friends/${id}`, { method: 'DELETE' }),
+  providers: () => request<{ google: boolean; googleClientId: string | null; message: string | null }>('/api/auth/providers'),
+  google: (credential: string) => request<{ user: AuthUser }>('/api/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),
+  locate: () => request<{ lat: number; lng: number; city: string; state: string; source: 'ip' | 'fallback' }>('/api/geo/locate'),
+  reverse: (lat: number, lng: number) =>
+    request<{ city: string; state: string }>(`/api/geo/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`),
+  nearby: (lat: number, lng: number, radiusMeters = 8000) =>
+    request<Array<Record<string, unknown>>>(`/api/parks/nearby?${new URLSearchParams({ lat: String(lat), lng: String(lng), radiusMeters: String(radiusMeters) })}`),
+  geometry: (slug: string, bounds?: { south: number; west: number; north: number; east: number }) =>
+    request<{ slug: string; source: string; features: unknown[] }>(
+      `/api/parks/${encodeURIComponent(slug)}/geometry${bounds ? `?${new URLSearchParams({ south: String(bounds.south), west: String(bounds.west), north: String(bounds.north), east: String(bounds.east) })}` : ''}`,
+    ),
 };

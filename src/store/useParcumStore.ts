@@ -3,6 +3,10 @@ import { catalogParks, parkById, parkBySlug, registerPark, registerParks } from 
 import { filterCatalog } from '../../shared/search.ts';
 import { BADGES } from '../../shared/badges.ts';
 import { gpsToWorld, nearestPark, worldToGps, WORLD_HEIGHT, WORLD_WIDTH } from '../../shared/geo.ts';
+import type { ParkGeometry } from '../../shared/geometry.ts';
+import { guestNickname } from '../../shared/guest.ts';
+import { chooseLaunchLocation, questBanner, type LocatedPlace } from '../../shared/location.ts';
+import type { NearbyPark } from '../../shared/nearby.ts';
 import type {
   Activity,
   ActivityCategory,
@@ -70,7 +74,9 @@ interface ParcumState {
   selectActivity: (id: string | null) => void;
   updateProfile: (patch: Partial<Profile>) => void;
   applyUser: (user: AuthUser) => void;
-  signUp: (input: { displayName: string; username: string; email: string; password: string; archetype: string }) => Promise<boolean>;
+  signUp: (input: { displayName?: string; username: string; email: string; password: string; archetype?: string }) => Promise<boolean>;
+  usernameSuggestions: string[];
+  checkUsername: (username: string) => Promise<void>;
   signIn: (login: string, password: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   upgradeGuest: (input: { displayName: string; username: string; email: string; password: string; archetype: string }) => Promise<boolean>;
@@ -105,6 +111,18 @@ interface ParcumState {
   discloseOwnedBadge: (badgeId: string) => Promise<void>;
   setToast: (toast: string | null) => void;
   setCelebrate: (celebrate: string | null) => void;
+  nearbyParks: NearbyPark[];
+  userLocation: LocatedPlace | null;
+  questLabel: string | null;
+  parkGeometry: Record<string, ParkGeometry>;
+  heading: number;
+  recenterNonce: number;
+  continueAsGuest: (nickname?: string) => Promise<boolean>;
+  continueWithGoogle: (credential?: string) => Promise<boolean>;
+  beginQuest: () => Promise<void>;
+  searchParksInArea: (lat: number, lng: number) => Promise<void>;
+  loadParkGeometry: (slug: string) => Promise<void>;
+  recenterOnMe: () => void;
 }
 
 const defaultProfile: Profile = {
@@ -176,6 +194,13 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   muteParkChat: false,
   mutedParks: [],
   celebrate: null,
+  nearbyParks: [],
+  userLocation: null,
+  questLabel: null,
+  parkGeometry: {},
+  heading: 0,
+  recenterNonce: 0,
+  usernameSuggestions: [],
   toast: null,
   visitedParks: loadJson('visited', []),
 
@@ -247,6 +272,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     }
     const path = window.location.pathname.match(/^\/park\/([a-z0-9-]+)/i);
     if (path) get().enterPark(path[1]);
+    else void get().beginQuest();
+    if (new URLSearchParams(window.location.search).get('google') === 'setup') {
+      set({ toast: 'Google sign-in needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the app secrets.', panel: 'profile' });
+    }
     try {
       const { App } = await import('@capacitor/app');
       await App.addListener('appUrlOpen', ({ url }) => {
@@ -285,7 +314,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     });
     if (get().backendLive) {
       void get().refreshLiveData();
+      void get().loadParkGeometry(park.slug);
       if (get().authUser) void backend.presence(park.id);
+    } else {
+      void get().loadParkGeometry(park.slug);
     }
   },
 
@@ -446,14 +478,149 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     });
   },
 
-  signUp: async (input) => {
+  continueAsGuest: async (nickname) => {
     try {
-      const result = await backend.signup(input);
+      const result = await backend.guest(guestNickname(nickname ?? get().profile.name));
+      get().applyUser(result.user);
+      set({ toast: `Continuing as ${result.user.displayName}` });
+      return true;
+    } catch (error) {
+      set({ authError: error instanceof Error ? error.message : 'Could not continue as a guest.' });
+      return false;
+    }
+  },
+
+  continueWithGoogle: async (credential) => {
+    try {
+      const providers = await backend.providers();
+      if (!providers.google) {
+        set({ authError: providers.message ?? 'Google sign-in is not configured yet.', panel: 'profile' });
+        return false;
+      }
+      if (!credential) {
+        window.location.href = '/api/auth/google';
+        return false;
+      }
+      const result = await backend.google(credential);
       get().applyUser(result.user);
       set({ toast: `Welcome, ${result.user.displayName}` });
       return true;
     } catch (error) {
-      set({ authError: error instanceof Error ? error.message : 'Could not create account.' });
+      set({ authError: error instanceof Error ? error.message : 'Google sign-in failed.' });
+      return false;
+    }
+  },
+
+  beginQuest: async () => {
+    const gps = await new Promise<LocatedPlace | null>((resolve) => {
+      if (!navigator.geolocation) {
+        resolve(null);
+        return;
+      }
+      const timer = window.setTimeout(() => resolve(null), 2000);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          window.clearTimeout(timer);
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            city: 'Nearby',
+            state: 'US',
+            source: 'gps',
+          });
+        },
+        () => {
+          window.clearTimeout(timer);
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 2000, maximumAge: 60_000 },
+      );
+    });
+    let ip: LocatedPlace | null = null;
+    if (!gps && get().backendLive) {
+      try {
+        ip = await backend.locate();
+      } catch {
+        ip = null;
+      }
+    }
+    const place = chooseLaunchLocation(gps, ip);
+    if (gps && get().backendLive) {
+      try {
+        const located = await backend.reverse(gps.lat, gps.lng);
+        place.city = located.city;
+        place.state = located.state;
+      } catch {
+        // keep GPS coordinates with a generic label
+      }
+    }
+    set({
+      userLocation: place,
+      questLabel: questBanner(place),
+      stage: 'usa',
+      panel: 'none',
+    });
+    await get().searchParksInArea(place.lat, place.lng);
+  },
+
+  searchParksInArea: async (lat, lng) => {
+    if (!get().backendLive) return;
+    try {
+      const parks = (await backend.nearby(lat, lng)) as unknown as NearbyPark[];
+      for (const park of parks) registerPark(park);
+      set({
+        nearbyParks: parks,
+        parks: catalogParks(),
+        questLabel: get().questLabel,
+      });
+    } catch {
+      set({ toast: 'Nearby parks are temporarily unavailable. Curated parks are still on the map.' });
+    }
+  },
+
+  loadParkGeometry: async (slug) => {
+    const park = parkBySlug(slug) ?? get().parks.find((item) => item.slug === slug);
+    try {
+      const geometry = (await backend.geometry(slug, park?.bounds)) as unknown as ParkGeometry;
+      set((state) => ({ parkGeometry: { ...state.parkGeometry, [park?.id ?? slug]: geometry } }));
+    } catch {
+      // fallback drawing still works from park bounds
+    }
+  },
+
+  recenterOnMe: () => set({ recenterNonce: get().recenterNonce + 1 }),
+
+  checkUsername: async (username) => {
+    if (username.trim().length < 3) {
+      set({ usernameSuggestions: [] });
+      return;
+    }
+    try {
+      const result = await backend.checkUsername(username);
+      set({ usernameSuggestions: result.available ? [] : result.suggestions });
+    } catch {
+      set({ usernameSuggestions: [] });
+    }
+  },
+
+  signUp: async (input) => {
+    try {
+      const result = await backend.signup({
+        username: input.username,
+        email: input.email,
+        password: input.password,
+        displayName: input.displayName || input.username,
+        archetype: input.archetype || 'Explorer',
+      });
+      get().applyUser(result.user);
+      set({ toast: `Welcome, ${result.user.displayName}`, usernameSuggestions: [], panel: 'none' });
+      return true;
+    } catch (error) {
+      const suggestions = error instanceof Error ? (error as Error & { suggestions?: string[] }).suggestions ?? [] : [];
+      set({
+        authError: error instanceof Error ? error.message : 'Could not create account.',
+        usernameSuggestions: suggestions,
+      });
       return false;
     }
   },
@@ -651,7 +818,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     };
     if (get().backendLive) {
       if (!get().authUser) {
-        set({ toast: 'Sign in or continue as a guest to chat.', panel: 'profile' });
+        void get().continueAsGuest(get().profile.name).then((ok) => {
+          if (ok) get().sendChat(trimmed, kind, meta);
+        });
         return;
       }
       void backend.sendChat({ text: trimmed, channel: get().chatChannel, kind, meta }).then((result) => {
@@ -723,7 +892,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
           x: Math.min(WORLD_WIDTH - 20, Math.max(20, state.player.x + (dx / mag) * speed)),
           y: Math.min(WORLD_HEIGHT - 20, Math.max(20, state.player.y + (dy / mag) * speed)),
         };
-        set({ player });
+        set({ player, heading: (Math.atan2(dx, -dy) * 180) / Math.PI });
       }
     }
 
@@ -746,9 +915,14 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     if (!park) return;
     const onFix = (lat: number, lng: number) => {
       const mapped = gpsToWorld(lat, lng, park);
+      const previous = get().player;
+      const heading = Math.hypot(mapped.x - previous.x, mapped.y - previous.y) > 1
+        ? (Math.atan2(mapped.x - previous.x, previous.y - mapped.y) * 180) / Math.PI
+        : get().heading;
       set({
         walkMode: 'gps',
         player: { x: mapped.x, y: mapped.y },
+        heading,
         gpsStatus: mapped.inside ? 'GPS walking the park' : 'GPS outside park bounds — avatar clamped',
       });
     };

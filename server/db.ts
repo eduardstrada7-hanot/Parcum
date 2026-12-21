@@ -10,8 +10,13 @@ type Row = Record<string, unknown>;
 let sqlite: DatabaseSync | null = null;
 let pool: pg.Pool | null = null;
 
-function toSqlite(sql: string): string {
-  return sql.replace(/\$(\d+)/g, '?');
+function toSqlite(sql: string, params: unknown[]): { sql: string; values: Array<string | number | bigint | null> } {
+  const values: Array<string | number | bigint | null> = [];
+  const converted = sql.replace(/\$(\d+)/g, (_, index: string) => {
+    values.push((params[Number(index) - 1] ?? null) as string | number | bigint | null);
+    return '?';
+  });
+  return { sql: converted, values };
 }
 
 export async function query<T extends Row = Row>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -24,8 +29,9 @@ export async function query<T extends Row = Row>(sql: string, params: unknown[] 
     throw new Error('DATABASE_URL is not set');
   }
   if (!sqlite) throw new Error('database not started');
-  const stmt = sqlite.prepare(toSqlite(sql));
-  const values = params as Array<string | number | bigint | null>;
+  const converted = toSqlite(sql, params);
+  const stmt = sqlite.prepare(converted.sql);
+  const values = converted.values;
   const trimmed = sql.trim().toLowerCase();
   if (trimmed.startsWith('select') || trimmed.startsWith('with')) {
     return stmt.all(...values) as T[];
