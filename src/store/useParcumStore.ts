@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { PARKS, parkById, parkBySlug } from '../../shared/parks.ts';
+import { catalogParks, parkById, parkBySlug, registerPark, registerParks } from '../../shared/parks.ts';
+import { filterCatalog } from '../../shared/search.ts';
 import { BADGES } from '../../shared/badges.ts';
 import { gpsToWorld, nearestPark, worldToGps, WORLD_HEIGHT, WORLD_WIDTH } from '../../shared/geo.ts';
 import type {
@@ -13,6 +14,7 @@ import type {
 import { seededActivities, seededChat, seededExplorers } from '../data/seed.ts';
 import { loadJson, saveJson } from '../lib/storage.ts';
 import { openRealtime, pingBackend } from '../lib/api.ts';
+import { searchUsParks } from '../lib/parkSearch.ts';
 import { connectMidnight, discloseBadge, proveParkPresence } from '../lib/midnight/adapter.ts';
 import type { MidnightConnection, ZkProofBundle } from '../lib/midnight/types.ts';
 
@@ -22,6 +24,9 @@ export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 
 interface ParcumState {
   stage: Stage;
   parks: Park[];
+  discoveredParks: Park[];
+  searchStatus: string;
+  selectedCity: string | null;
   selectedParkId: string | null;
   query: string;
   category: ActivityCategory | 'All';
@@ -50,6 +55,9 @@ interface ParcumState {
   enterPark: (slug: string) => void;
   leavePark: () => void;
   setQuery: (query: string) => void;
+  searchRemoteParks: () => Promise<void>;
+  adoptPark: (park: Park) => void;
+  setSelectedCity: (city: string | null) => void;
   setCategory: (category: ActivityCategory | 'All') => void;
   setLiveOnly: (liveOnly: boolean) => void;
   setPanel: (panel: Panel) => void;
@@ -105,7 +113,10 @@ function appendChat(existing: ChatMessage[], incoming: ChatMessage): ChatMessage
 
 export const useParcumStore = create<ParcumState>((set, get) => ({
   stage: 'globe',
-  parks: PARKS,
+  parks: catalogParks(),
+  discoveredParks: loadJson('discovered', []),
+  searchStatus: '',
+  selectedCity: null,
   selectedParkId: null,
   query: '',
   category: 'All',
@@ -133,12 +144,32 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   boot: async () => {
     if (booted) return;
     booted = true;
+    const discovered = loadJson<Park[]>('discovered', []);
+    registerParks(discovered);
+    const parks = catalogParks();
+    const existingActivities = get().activities;
+    const known = new Set(existingActivities.map((activity) => activity.parkId));
+    const missing = parks.filter((park) => !known.has(park.id));
+    const activities = missing.length ? [...existingActivities, ...seededActivities(missing)] : existingActivities;
+    const explorerIds = new Set(get().explorers.map((explorer) => explorer.parkId));
+    const missingExplorers = parks.filter((park) => !explorerIds.has(park.id));
+    saveJson('activities', activities);
+    set({
+      parks,
+      discoveredParks: discovered,
+      activities,
+      explorers: missingExplorers.length ? [...get().explorers, ...seededExplorers(missingExplorers)] : get().explorers,
+    });
     const live = await pingBackend();
     set({ backendLive: live });
     if (live) {
       socket = openRealtime((payload) => {
         const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage };
-        if (data.type === 'presence' && data.explorers) set({ explorers: data.explorers });
+        if (data.type === 'presence' && data.explorers) {
+          const incoming = new Set(data.explorers.map((explorer) => explorer.parkId));
+          const kept = get().explorers.filter((explorer) => explorer.parkId && !incoming.has(explorer.parkId));
+          set({ explorers: [...data.explorers, ...kept] });
+        }
         if (data.type === 'chat' && data.chat) {
           set((state) => ({ chat: appendChat(state.chat, data.chat!) }));
         }
@@ -160,11 +191,12 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   enterUsa: () => set({ stage: 'usa', panel: 'none' }),
 
   enterPark: (slug) => {
-    const park = parkBySlug(slug);
+    const park = parkBySlug(slug) ?? get().parks.find((item) => item.slug === slug);
     if (!park) {
       set({ toast: 'That park is not on the Parcum map yet.' });
       return;
     }
+    get().adoptPark(park);
     const visited = Array.from(new Set([...get().visitedParks, park.id]));
     saveJson('visited', visited);
     let profile = get().profile;
@@ -189,6 +221,36 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   },
 
   setQuery: (query) => set({ query }),
+  setSelectedCity: (selectedCity) => set({ selectedCity }),
+  adoptPark: (park) => {
+    const registered = registerPark(park);
+    const parks = catalogParks();
+    const discovered = parks.filter((item) => item.source === 'osm');
+    saveJson('discovered', discovered);
+    const hasActivities = get().activities.some((activity) => activity.parkId === registered.id);
+    const hasExplorers = get().explorers.some((explorer) => explorer.parkId === registered.id);
+    const activities = hasActivities ? get().activities : [...get().activities, ...seededActivities([registered])];
+    const explorers = hasExplorers ? get().explorers : [...get().explorers, ...seededExplorers([registered])];
+    saveJson('activities', activities);
+    set({ parks, discoveredParks: discovered, activities, explorers });
+  },
+  searchRemoteParks: async () => {
+    const query = get().query.trim();
+    if (query.length < 3) {
+      set({ searchStatus: '' });
+      return;
+    }
+    set({ searchStatus: 'Searching US parks…' });
+    const remote = await searchUsParks(query, get().backendLive);
+    for (const park of remote) get().adoptPark(park);
+    set({
+      searchStatus: remote.length
+        ? `${remote.length} live US park${remote.length === 1 ? '' : 's'} found`
+        : get().backendLive
+          ? 'No extra US parks matched'
+          : 'Offline — showing the curated catalog',
+    });
+  },
   setCategory: (category) => set({ category }),
   setLiveOnly: (liveOnly) => set({ liveOnly }),
   setPanel: (panel) => set({ panel }),
@@ -408,7 +470,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       });
     try {
       const pos = await locate();
-      const nearest = nearestPark(pos.coords.latitude, pos.coords.longitude, PARKS);
+      const nearest = nearestPark(pos.coords.latitude, pos.coords.longitude, get().parks);
       if (!nearest) return;
       set({
         toast: `Nearest beacon: ${nearest.park.name} · ${(nearest.meters / 1000).toFixed(1)} km`,
@@ -482,24 +544,8 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
 }));
 
 export function filteredParks(): Park[] {
-  const { parks, query, category, liveOnly, activities } = useParcumStore.getState();
-  const q = query.trim().toLowerCase();
-  return parks.filter((park) => {
-    const parkActivities = activities.filter((activity) => activity.parkId === park.id);
-    const matchesQuery =
-      !q ||
-      park.name.toLowerCase().includes(q) ||
-      park.city.toLowerCase().includes(q) ||
-      park.state.toLowerCase().includes(q) ||
-      parkActivities.some(
-        (activity) =>
-          activity.title.toLowerCase().includes(q) || activity.category.toLowerCase().includes(q),
-      );
-    const matchesCategory =
-      category === 'All' || parkActivities.some((activity) => activity.category === category);
-    const matchesLive =
-      !liveOnly ||
-      parkActivities.some((activity) => activity.startsAt <= Date.now() && activity.endsAt >= Date.now());
-    return matchesQuery && matchesCategory && matchesLive;
-  });
+  const { parks, query, category, liveOnly, activities, selectedCity } = useParcumStore.getState();
+  const matched = filterCatalog(parks, query, category, liveOnly, activities);
+  if (!selectedCity) return matched;
+  return matched.filter((park) => `${park.city}, ${park.state}` === selectedCity);
 }

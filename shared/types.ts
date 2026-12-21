@@ -23,6 +23,17 @@ export interface GeoBounds {
   west: number;
 }
 
+export type ParkLayout =
+  | 'plaza-square'
+  | 'meadow'
+  | 'lakefront'
+  | 'linear'
+  | 'forest'
+  | 'waterfront'
+  | 'garden';
+
+export type ParkSource = 'curated' | 'osm';
+
 export interface Park {
   id: string;
   slug: string;
@@ -34,7 +45,11 @@ export interface Park {
   bounds: GeoBounds;
   blurb: string;
   acreage: number;
-  biome: 'meadow' | 'coastal' | 'urban' | 'bayou' | 'mountain';
+  biome: 'meadow' | 'coastal' | 'urban' | 'bayou' | 'mountain' | 'forest' | 'garden';
+  layout: ParkLayout;
+  seed: number;
+  landmarks: string[];
+  source: ParkSource;
 }
 
 export interface Activity {

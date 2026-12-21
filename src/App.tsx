@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { Globe2, Map, MessageCircle, QrCode, Shield, UserRound } from 'lucide-react';
-import { parkById } from '../shared/parks.ts';
 import { GlobeStage } from './components/GlobeStage.tsx';
 import { Joystick } from './components/Joystick.tsx';
 import { ParkWorld } from './components/ParkWorld.tsx';
@@ -31,7 +30,8 @@ export default function App() {
   const backendLive = useParcumStore((s) => s.backendLive);
   const setKey = useParcumStore((s) => s.setKey);
   const profile = useParcumStore((s) => s.profile);
-  const park = parkById(parkId ?? '');
+  const parks = useParcumStore((s) => s.parks);
+  const park = parks.find((item) => item.id === parkId);
 
   useEffect(() => {
     void boot();

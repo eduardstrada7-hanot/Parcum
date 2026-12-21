@@ -1,5 +1,6 @@
-import { PARKS } from '../../shared/parks.ts';
-import type { Activity, ActivityCategory, Archetype, ChatMessage, Explorer } from '../../shared/types.ts';
+import { catalogParks } from '../../shared/parks.ts';
+import { hashString } from '../../shared/hash.ts';
+import type { Activity, ActivityCategory, Archetype, ChatMessage, Explorer, Park } from '../../shared/types.ts';
 
 const CATEGORIES: ActivityCategory[] = [
   'Yoga',
@@ -30,64 +31,55 @@ const NAMES = [
   'Fern', 'Atlas', 'Nova', 'Briar', 'Kite', 'Harbor',
 ];
 
-function hash(input: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-export function seededActivities(now = Date.now()): Activity[] {
+export function seededActivities(parks: Park[] = catalogParks(), now = Date.now()): Activity[] {
   const activities: Activity[] = [];
-  for (const park of PARKS) {
-    const count = 3 + (hash(park.id) % 2);
+  for (const park of parks) {
+    const count = 3 + (hashString(park.id) % 2);
     for (let i = 0; i < count; i += 1) {
-      const category = CATEGORIES[(hash(`${park.id}:${i}`) + i) % CATEGORIES.length];
+      const category = CATEGORIES[(hashString(`${park.id}:${i}`) + i) % CATEGORIES.length];
       const titles = TITLES[category];
-      const title = titles[hash(`${park.slug}:${i}:t`) % titles.length];
-      const start = now + ((i - 1) * 45 + (hash(park.id) % 20)) * 60_000;
-      const privateEvent = i === count - 1 && hash(park.id) % 3 === 0;
+      const title = titles[hashString(`${park.slug}:${i}:t`) % titles.length];
+      const start = now + ((i - 1) * 45 + (hashString(park.id) % 20)) * 60_000;
+      const privateEvent = i === count - 1 && hashString(park.id) % 3 === 0;
       activities.push({
         id: `${park.id}-act-${i}`,
         parkId: park.id,
         title,
         category,
         description: `${title} hosted on the ${park.name} lawns. Bring water, a blanket, and a curious spirit.`,
-        hostName: HOSTS[hash(`${park.id}:h:${i}`) % HOSTS.length],
+        hostName: HOSTS[hashString(`${park.id}:h:${i}`) % HOSTS.length],
         hostId: `host-${park.id}-${i}`,
         startsAt: start,
         endsAt: start + 75 * 60_000,
-        capacity: 12 + (hash(`${park.id}:c:${i}`) % 20),
-        participants: NAMES.slice(0, 2 + (hash(`${park.id}:p:${i}`) % 5)).map((n, idx) => `${n}-${idx}`),
+        capacity: 12 + (hashString(`${park.id}:c:${i}`) % 20),
+        participants: NAMES.slice(0, 2 + (hashString(`${park.id}:p:${i}`) % 5)).map((n, idx) => `${n}-${idx}`),
         visibility: privateEvent ? 'private' : 'public',
-        inviteCode: privateEvent ? `PARC-${park.state}-${1000 + (hash(park.id) % 8000)}` : undefined,
+        inviteCode: privateEvent ? `PARC-${park.state}-${1000 + (hashString(park.id) % 8000)}` : undefined,
         zkGate: privateEvent,
-        x: 220 + ((hash(`${park.id}:x:${i}`) % 1100)),
-        y: 180 + ((hash(`${park.id}:y:${i}`) % 820)),
+        x: 220 + (hashString(`${park.id}:x:${i}`) % 1100),
+        y: 180 + (hashString(`${park.id}:y:${i}`) % 820),
       });
     }
   }
   return activities;
 }
 
-export function seededExplorers(): Explorer[] {
+export function seededExplorers(parks: Park[] = catalogParks()): Explorer[] {
   const explorers: Explorer[] = [];
-  for (const park of PARKS) {
-    const n = 4 + (hash(park.id) % 3);
+  for (const park of parks) {
+    const n = 4 + (hashString(park.id) % 3);
     for (let i = 0; i < n; i += 1) {
       explorers.push({
         id: `npc-${park.id}-${i}`,
-        name: `${NAMES[(hash(park.id) + i) % NAMES.length]} ${ARCHETYPES[i % ARCHETYPES.length]}`,
-        archetype: ARCHETYPES[(hash(park.slug) + i) % ARCHETYPES.length],
+        name: `${NAMES[(hashString(park.id) + i) % NAMES.length]} ${ARCHETYPES[i % ARCHETYPES.length]}`,
+        archetype: ARCHETYPES[(hashString(park.slug) + i) % ARCHETYPES.length],
         bio: `Wandering ${park.city} with a ${ARCHETYPES[i % ARCHETYPES.length].toLowerCase()} stride.`,
-        avatarHue: (hash(`${park.id}:${i}`) % 360),
-        xp: 120 + (hash(`${park.id}:xp:${i}`) % 1800),
+        avatarHue: hashString(`${park.id}:${i}`) % 360,
+        xp: 120 + (hashString(`${park.id}:xp:${i}`) % 1800),
         badges: i % 2 === 0 ? ['park-pioneer'] : ['park-pioneer', 'community-bard'],
         parkId: park.id,
-        x: 180 + (hash(`${park.id}:ex:${i}`) % 1200),
-        y: 160 + (hash(`${park.id}:ey:${i}`) % 860),
+        x: 180 + (hashString(`${park.id}:ex:${i}`) % 1200),
+        y: 160 + (hashString(`${park.id}:ey:${i}`) % 860),
         privacyShield: i % 3 === 0,
         guest: i % 4 === 0,
       });

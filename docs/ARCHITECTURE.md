@@ -16,8 +16,8 @@ The client always boots from seeded parks and simulated explorers. If `/api/heal
 ## Spatial flow
 
 1. **Globe** — Three.js Earth with gold park beacons. Auto-zooms toward North America, or tap to descend.
-2. **USA map** — Search by park, city, state, or activity category. Filter live activities. **Near Me** uses device location.
-3. **ARPG park** — Canvas 2.5D world with paths, lawns, pond, amphitheater, courts, pavilion, trees, and ambient day/night light.
+2. **USA map** — Zoom/pan the national map, cluster city beacons, and search any US park. Curated catalog covers 70+ iconic city parks, including Rittenhouse Square. Queries of 3+ characters also search OpenStreetMap Nominatim (`countrycodes=us`) through `/api/parks/search`, with debounce, cache, and offline fallback.
+3. **ARPG park** — Canvas 2.5D world generated from each park’s layout seed: plaza squares, lakefronts, linear promenades, forests, and meadows.
 
 Deep links: `/park/:parkSlug` and `parcum://park/:parkSlug`.
 

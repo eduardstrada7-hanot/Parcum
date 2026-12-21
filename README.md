@@ -1,6 +1,6 @@
 # Parcum
 
-Parcum turns real US parks into a live ARPG activity world. Launch on a glowing Earth, descend into the United States map, then walk a park as an explorer — with guest check-in, loyalty badges, chat, QR park kits, and Midnight Network privacy.
+Parcum turns real US parks into a live ARPG activity world. Launch on a glowing Earth, descend into a zoomable United States map of 70+ curated city parks — including Rittenhouse Square — search any US park, then walk it as an explorer with guest check-in, loyalty badges, chat, QR park kits, and Midnight Network privacy.
 
 ## Run
 

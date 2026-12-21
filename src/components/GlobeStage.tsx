@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { PARKS } from '../../shared/parks.ts';
+import { catalogParks } from '../../shared/parks.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 
 function paintEarth(): HTMLCanvasElement {
@@ -118,9 +118,9 @@ export function GlobeStage() {
     );
     scene.add(atmosphere);
 
-    const beaconGeo = new THREE.SphereGeometry(0.018, 12, 12);
+    const beaconGeo = new THREE.SphereGeometry(0.012, 10, 10);
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xf3d48a });
-    for (const park of PARKS) {
+    for (const park of catalogParks()) {
       const beacon = new THREE.Mesh(beaconGeo, beaconMat);
       beacon.position.copy(placeOnGlobe(park.lat, park.lng, 1.025));
       globe.add(beacon);

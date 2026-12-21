@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { parkById } from '../../shared/parks.ts';
+
 import { BADGES } from '../../shared/badges.ts';
 import { levelFromXp } from '../../shared/levels.ts';
 import { ACTIVITY_CATEGORIES, ARCHETYPES } from '../../shared/types.ts';

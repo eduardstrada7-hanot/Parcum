@@ -23,6 +23,82 @@ function hash(input: string): number {
   return h >>> 0;
 }
 
+function drawParkLayout(ctx: CanvasRenderingContext2D, park: { id: string; slug: string; layout: string }, night: boolean) {
+  const path = night ? '#c9b27a' : '#d8c48a';
+  ctx.strokeStyle = path;
+  ctx.lineCap = 'round';
+
+  if (park.slug === 'rittenhouse-square' || park.layout === 'plaza-square') {
+    ctx.strokeStyle = path;
+    ctx.lineWidth = 22;
+    ctx.strokeRect(180, 140, 1240, 920);
+    ctx.beginPath();
+    ctx.moveTo(220, 180);
+    ctx.lineTo(1380, 1020);
+    ctx.moveTo(1380, 180);
+    ctx.lineTo(220, 1020);
+    ctx.stroke();
+    ctx.fillStyle = night ? '#1a3f4c' : '#3a7f96';
+    ctx.beginPath();
+    ctx.arc(800, 600, 78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f3d48a';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = '#d8c48a';
+    for (let i = 0; i < 10; i += 1) {
+      const t = 0.18 + i * 0.07;
+      ctx.fillRect(220 + (1160 * t) - 10, 180 + (840 * t) - 4, 20, 8);
+      ctx.fillRect(1380 - (1160 * t) - 10, 180 + (840 * t) - 4, 20, 8);
+    }
+    return;
+  }
+
+  if (park.layout === 'linear') {
+    ctx.lineWidth = 34;
+    ctx.beginPath();
+    ctx.moveTo(120, 980);
+    ctx.bezierCurveTo(420, 820, 760, 420, 1480, 220);
+    ctx.stroke();
+    return;
+  }
+
+  if (park.layout === 'lakefront' || park.layout === 'waterfront') {
+    ctx.lineWidth = 26;
+    ctx.beginPath();
+    ctx.ellipse(800, 620, 420, 240, 0.1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = night ? '#163c4a' : '#2b6d86';
+    ctx.beginPath();
+    ctx.ellipse(800, 620, 280, 150, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  ctx.lineWidth = 28;
+  ctx.beginPath();
+  ctx.moveTo(80, 600);
+  ctx.bezierCurveTo(400, 520, 700, 700, 1100, 540);
+  ctx.bezierCurveTo(1300, 460, 1450, 620, 1540, 500);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(800, 80);
+  ctx.bezierCurveTo(760, 300, 860, 520, 800, 1120);
+  ctx.stroke();
+
+  ctx.fillStyle = night ? '#163c4a' : '#2b6d86';
+  ctx.beginPath();
+  ctx.ellipse(1180, 820, 170, 90, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#3a2a1c';
+  ctx.beginPath();
+  ctx.ellipse(420, 280, 120, 70, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#6b4a2e';
+  ctx.fillRect(700, 180, 90, 60);
+}
+
 export function ParkWorld() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const parkId = useParcumStore((s) => s.selectedParkId);
@@ -33,14 +109,15 @@ export function ParkWorld() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !parkId) return;
-    const park = parkById(parkId);
+    const park = parkById(parkId) ?? useParcumStore.getState().parks.find((item) => item.id === parkId);
     if (!park) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     let frame = 0;
     let last = performance.now();
-    const trees = Array.from({ length: 46 }, (_, i) => ({
+    const treeCount = park.layout === 'plaza-square' ? 28 : 46;
+    const trees = Array.from({ length: treeCount }, (_, i) => ({
       x: 40 + (hash(`${park.id}:tx:${i}`) % (WORLD_WIDTH - 80)),
       y: 40 + (hash(`${park.id}:ty:${i}`) % (WORLD_HEIGHT - 80)),
       r: 10 + (hash(`${park.id}:tr:${i}`) % 16),
@@ -82,47 +159,7 @@ export function ParkWorld() {
       ctx.fillStyle = night ? '#123328' : '#2a7346';
       ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-      ctx.strokeStyle = night ? '#c9b27a' : '#d8c48a';
-      ctx.lineWidth = 28;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(80, 600);
-      ctx.bezierCurveTo(400, 520, 700, 700, 1100, 540);
-      ctx.bezierCurveTo(1300, 460, 1450, 620, 1540, 500);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(800, 80);
-      ctx.bezierCurveTo(760, 300, 860, 520, 800, 1120);
-      ctx.stroke();
-
-      ctx.fillStyle = night ? '#163c4a' : '#2b6d86';
-      ctx.beginPath();
-      ctx.ellipse(1180, 820, 170, 90, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(180, 230, 255, 0.25)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      ctx.fillStyle = '#3a2a1c';
-      ctx.beginPath();
-      ctx.ellipse(420, 280, 120, 70, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#5a4030';
-      ctx.fillRect(300, 250, 240, 18);
-
-      ctx.strokeStyle = 'rgba(243, 212, 138, 0.45)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(980, 220, 180, 110);
-      ctx.strokeRect(200, 860, 160, 100);
-
-      ctx.fillStyle = '#6b4a2e';
-      ctx.fillRect(700, 180, 90, 60);
-      ctx.fillStyle = '#8a623c';
-      ctx.beginPath();
-      ctx.moveTo(690, 180);
-      ctx.lineTo(745, 140);
-      ctx.lineTo(800, 180);
-      ctx.fill();
+      drawParkLayout(ctx, park, night);
 
       for (const tree of trees) {
         ctx.fillStyle = 'rgba(0,0,0,0.18)';

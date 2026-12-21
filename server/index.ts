@@ -2,8 +2,9 @@ import cors from 'cors';
 import express from 'express';
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { PARKS } from '../shared/parks';
-import type { ChatMessage, Explorer } from '../shared/types';
+import { dedupeDiscoveredParks, parkFromNominatim, nominatimSearchUrl, type NominatimResult } from '../shared/discover';
+import { catalogParks, PARKS, registerPark } from '../shared/parks';
+import type { ChatMessage, Explorer, Park } from '../shared/types';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const app = express();
@@ -40,11 +41,63 @@ const chat: ChatMessage[] = [
 ];
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, parks: PARKS.length, explorers: explorers.length });
+  res.json({ ok: true, parks: catalogParks().length, explorers: explorers.length });
 });
 
 app.get('/api/parks', (_req, res) => {
-  res.json(PARKS);
+  res.json(catalogParks());
+});
+
+const searchCache = new Map<string, { at: number; parks: Park[] }>();
+let lastNominatimAt = 0;
+
+app.get('/api/parks/search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 3) {
+    res.json([]);
+    return;
+  }
+  const key = q.toLowerCase();
+  const cached = searchCache.get(key);
+  if (cached && Date.now() - cached.at < 1000 * 60 * 60 * 12) {
+    res.json(cached.parks);
+    return;
+  }
+  try {
+    const wait = 1100 - (Date.now() - lastNominatimAt);
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    lastNominatimAt = Date.now();
+    const response = await fetch(nominatimSearchUrl(q), {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ParcumParkDiscovery/1.0 (https://github.com/eduardstrada7-hanot/Parcum)',
+      },
+    });
+    if (!response.ok) {
+      res.status(502).json({ error: 'nominatim unavailable' });
+      return;
+    }
+    const results = (await response.json()) as NominatimResult[];
+    const parks = dedupeDiscoveredParks(
+      results.map(parkFromNominatim).filter((park): park is Park => Boolean(park)),
+      PARKS,
+    );
+    for (const park of parks) registerPark(park);
+    searchCache.set(key, { at: Date.now(), parks });
+    res.json(parks);
+  } catch {
+    res.status(502).json({ error: 'search failed' });
+  }
+});
+
+app.post('/api/parks/discover', (req, res) => {
+  const park = req.body as Park;
+  if (!park?.slug || !park.bounds) {
+    res.status(400).json({ error: 'invalid park' });
+    return;
+  }
+  const registered = registerPark(park);
+  res.json(registered);
 });
 
 app.get('/api/explorers', (req, res) => {
