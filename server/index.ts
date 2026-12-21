@@ -148,9 +148,24 @@ async function uniqueGoogleUsername(email: string): Promise<string> {
 
 async function signInWithGoogle(req: express.Request, res: express.Response, profile: GoogleProfile) {
   const existing = await userFromRequest(req);
-  const byGoogle = (await query<{ id: string }>('SELECT id FROM users WHERE google_sub = $1 OR email = $2', [profile.sub, profile.email]))[0];
+  const byGoogle = (await query<{ id: string }>('SELECT id FROM users WHERE google_sub = $1', [profile.sub]))[0];
+  const byEmail = (await query<{ id: string; google_sub: string | null; password_hash: string | null }>(
+    'SELECT id, google_sub, password_hash FROM users WHERE email = $1',
+    [profile.email],
+  ))[0];
   let userId = byGoogle?.id;
-  if (!userId && existing?.guest) {
+  if (!userId && byEmail) {
+    const signedInAsOwner = existing?.id === byEmail.id && !existing.guest;
+    if (!signedInAsOwner) {
+      throw new Error('That email already has a password account. Sign in with your password first, then connect Google.');
+    }
+    userId = byEmail.id;
+    await query('UPDATE users SET google_sub = $1, avatar_url = COALESCE(avatar_url, $2) WHERE id = $3', [
+      profile.sub,
+      profile.picture,
+      userId,
+    ]);
+  } else if (!userId && existing?.guest) {
     userId = existing.id;
     await query(
       `UPDATE users SET username = $1, email = $2, display_name = $3, google_sub = $4, avatar_url = $5, is_guest = 0 WHERE id = $6`,
@@ -163,13 +178,6 @@ async function signInWithGoogle(req: express.Request, res: express.Response, pro
        VALUES ($1,$2,$3,$4,NULL,NULL,'Explorer','Walking parks with Google.',142,$5,$6,40,0,1,$7)`,
       [userId, await uniqueGoogleUsername(profile.email), profile.email, profile.name, profile.picture, profile.sub, Date.now()],
     );
-  } else {
-    await query('UPDATE users SET google_sub = COALESCE(google_sub, $1), avatar_url = COALESCE(avatar_url, $2), display_name = COALESCE(NULLIF(display_name, \'\'), $3) WHERE id = $4', [
-      profile.sub,
-      profile.picture,
-      profile.name,
-      userId,
-    ]);
   }
   const token = await createSession(userId);
   setSessionCookie(res, token);
@@ -231,8 +239,9 @@ app.get('/api/auth/google/callback', async (req, res) => {
     const profile = await exchangeGoogleCode(req.query.code, googleRedirectUri(req));
     await signInWithGoogle(req, res, profile);
     res.redirect('/');
-  } catch {
-    res.redirect('/?google=failed');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Google sign-in failed.';
+    res.redirect(`/?google=failed&reason=${encodeURIComponent(message)}`);
   }
 });
 
@@ -299,6 +308,10 @@ app.get('/api/parks', (_req, res) => {
 const nearbyCache = new Map<string, { at: number; parks: unknown[] }>();
 
 app.get('/api/parks/nearby', async (req, res) => {
+  if (!allowBurst(req, 'nearby', 20, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before searching nearby parks again.' });
+    return;
+  }
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
   const radiusMeters = clampRadius(Number(req.query.radiusMeters ?? 8000));
@@ -365,6 +378,10 @@ app.get('/api/parks/nearby', async (req, res) => {
 });
 
 app.get('/api/parks/state', async (req, res) => {
+  if (!allowBurst(req, 'state', 12, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before loading another state.' });
+    return;
+  }
   const code = String(req.query.state ?? '').trim().toUpperCase();
   const state = US_STATES.find((item) => item.code === code);
   if (!state) {
@@ -407,6 +424,10 @@ app.get('/api/parks/state', async (req, res) => {
 });
 
 app.get('/api/parks/:slug/geometry', async (req, res) => {
+  if (!allowBurst(req, 'geometry', 24, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before loading another park map.' });
+    return;
+  }
   const park = catalogParks().find((item) => item.slug === req.params.slug);
   const bounds = park?.bounds ?? {
     south: Number(req.query.south),
@@ -414,7 +435,8 @@ app.get('/api/parks/:slug/geometry', async (req, res) => {
     north: Number(req.query.north),
     east: Number(req.query.east),
   };
-  if (![bounds.south, bounds.west, bounds.north, bounds.east].every(Number.isFinite) || bounds.north <= bounds.south || bounds.east <= bounds.west) {
+  const area = (bounds.north - bounds.south) * (bounds.east - bounds.west);
+  if (![bounds.south, bounds.west, bounds.north, bounds.east].every(Number.isFinite) || bounds.north <= bounds.south || bounds.east <= bounds.west || area > 0.01) {
     res.status(404).json({ error: 'That park is not on the map yet.' });
     return;
   }
@@ -1118,6 +1140,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 interface LiveSocket {
   socket: WebSocket;
   userId: string | null;
+  person: { id: string; name: string; parkId: string; lat: number; lng: number; hue: number } | null;
 }
 
 const sockets = new Set<LiveSocket>();
@@ -1149,14 +1172,39 @@ function broadcastActivity(activity: ReturnType<typeof mapActivity>) {
   }
 }
 
+function broadcastLive() {
+  const people = [...sockets].map((client) => client.person).filter((person) => person != null);
+  broadcast({ type: 'live', people });
+}
+
 wss.on('connection', (socket, req) => {
-  const client: LiveSocket = { socket, userId: null };
+  const client: LiveSocket = { socket, userId: null, person: null };
   sockets.add(client);
   void userFromRequest({ headers: { cookie: req.headers.cookie } } as express.Request).then((user) => {
     client.userId = user?.id ?? null;
   });
   send(socket, { type: 'presence', explorers });
-  socket.on('close', () => sockets.delete(client));
+  socket.on('message', (raw) => {
+    try {
+      const data = JSON.parse(String(raw)) as { type?: string; parkId?: string; lat?: number; lng?: number; name?: string; hue?: number };
+      if (data.type !== 'here' || !data.parkId || !Number.isFinite(data.lat) || !Number.isFinite(data.lng)) return;
+      client.person = {
+        id: client.userId ?? `guest-${Date.now()}`,
+        name: String(data.name ?? 'Explorer').slice(0, 40),
+        parkId: String(data.parkId).slice(0, 80),
+        lat: Number(data.lat),
+        lng: Number(data.lng),
+        hue: Number(data.hue ?? 142),
+      };
+      broadcastLive();
+    } catch {
+      // ignore
+    }
+  });
+  socket.on('close', () => {
+    sockets.delete(client);
+    broadcastLive();
+  });
 });
 
 setInterval(() => {

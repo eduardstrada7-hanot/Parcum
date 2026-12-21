@@ -553,69 +553,110 @@ export function ActivityPanel() {
 }
 
 export function CreatePanel() {
-  const parkId = useParcumStore((s) => s.selectedParkId);
+  const parks = useParcumStore((s) => s.parks);
+  const nearbyParks = useParcumStore((s) => s.nearbyParks);
+  const selectedParkId = useParcumStore((s) => s.selectedParkId);
   const player = useParcumStore((s) => s.player);
   const activities = useParcumStore((s) => s.activities);
   const createActivity = useParcumStore((s) => s.createActivity);
+  const enterPark = useParcumStore((s) => s.enterPark);
+  const exploreState = useParcumStore((s) => s.exploreState);
+  const searchRemoteParks = useParcumStore((s) => s.searchRemoteParks);
+  const setQuery = useParcumStore((s) => s.setQuery);
+  const [search, setSearch] = useState('');
+  const [chosenId, setChosenId] = useState(selectedParkId ?? '');
   const [title, setTitle] = useState('Lantern circle');
   const [category, setCategory] = useState<(typeof ACTIVITY_CATEGORIES)[number]>('Social');
   const [description, setDescription] = useState('A small gathering on the lawn.');
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [capacity, setCapacity] = useState(16);
-  if (!parkId) return null;
+  const [startsAt, setStartsAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [endsAt, setEndsAt] = useState(() => new Date(Date.now() + 90 * 60_000).toISOString().slice(0, 16));
+  useEffect(() => {
+    if (selectedParkId) setChosenId(selectedParkId);
+  }, [selectedParkId]);
+  const chosen = parks.find((park) => park.id === chosenId || park.slug === chosenId);
+  const matches = parks
+    .filter((park) => !search || park.name.toLowerCase().includes(search.toLowerCase()) || park.city.toLowerCase().includes(search.toLowerCase()))
+    .slice(0, 8);
+  const mapParks = nearbyParks.length ? nearbyParks : parks.slice(0, 12);
 
   return (
-    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:w-[380px]">
-      <h3 className="display text-2xl">Host Activity</h3>
-      <div className="mt-3 grid gap-2">
-        <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <select
-          className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
-          value={category}
-          onChange={(e) => setCategory(e.target.value as typeof category)}
-        >
-          {ACTIVITY_CATEGORIES.map((item) => (
-            <option key={item}>{item}</option>
-          ))}
-        </select>
-        <textarea className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={description} onChange={(e) => setDescription(e.target.value)} />
-        <input
-          type="number"
-          className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
-          value={capacity}
-          onChange={(e) => setCapacity(Number(e.target.value))}
-        />
-        <select
-          className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
-          value={visibility}
-          onChange={(e) => setVisibility(e.target.value as typeof visibility)}
-        >
-          <option value="public">Public</option>
-          <option value="private">Private</option>
-        </select>
-        <button
-          className="gold-btn"
-          onClick={() => {
-            const now = Date.now();
-            createActivity({
-              parkId,
-              title,
-              category,
-              description,
-              startsAt: now,
-              endsAt: now + 90 * 60_000,
-              capacity,
-              visibility,
-              inviteCode: visibility === 'private' ? `PARC-${Math.floor(1000 + Math.random() * 9000)}` : undefined,
-              zkGate: visibility === 'private',
-              x: player.x + (activities.filter((item) => item.parkId === parkId).length % 5) * 36,
-              y: player.y + Math.floor(activities.filter((item) => item.parkId === parkId).length / 5) * 28,
-            });
-          }}
-        >
-          Place pin here
-        </button>
+    <section className="panel absolute inset-x-3 bottom-24 top-20 z-20 overflow-auto rounded-3xl p-4 md:inset-x-8 md:bottom-24 md:top-20">
+      <h3 className="display text-3xl">Create your activity in the park</h3>
+      <p className="mt-1 text-sm text-[var(--muted)]">Pick a park from the map or search by name, then place the gathering.</p>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1fr]">
+        <div>
+          <div className="flex flex-wrap gap-2">
+            <select aria-label="Pick a state" className="rounded-full border border-[var(--line)] bg-[#0b1c16] px-3 py-2 text-sm" defaultValue="" onChange={(e) => void exploreState(e.target.value)}>
+              <option value="">Pick from the map</option>
+              {['PA', 'FL', 'TX', 'NY', 'CA', 'DC'].map((code) => (
+                <option key={code} value={code}>{code}</option>
+              ))}
+            </select>
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setQuery(e.target.value);
+              }}
+              placeholder="Search by park name"
+              className="min-w-[12rem] flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-2 text-sm"
+            />
+            <button className="ghost-btn !py-1 text-sm" onClick={() => void searchRemoteParks()}>Search</button>
+          </div>
+          <div className="mt-3 grid max-h-56 gap-2 overflow-auto">
+            {(search ? matches : mapParks).map((park) => (
+              <button key={park.id} className={`rounded-2xl border p-2 text-left ${chosen?.id === park.id ? 'border-[var(--gold)]' : 'border-[var(--line)]'}`} onClick={() => setChosenId(park.id)}>
+                <strong>{park.name}</strong>
+                <p className="text-xs text-[var(--muted)]">{park.city}, {park.state}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" />
+          <select className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+            {ACTIVITY_CATEGORIES.map((item) => (
+              <option key={item}>{item}</option>
+            ))}
+          </select>
+          <textarea className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description" />
+          <input type="datetime-local" className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
+          <input type="datetime-local" className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+          <input type="number" className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} />
+          <select className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2" value={visibility} onChange={(e) => setVisibility(e.target.value as typeof visibility)}>
+            <option value="public">Public</option>
+            <option value="private">Private</option>
+          </select>
+          <button
+            className="gold-btn"
+            onClick={() => {
+              if (!chosen) return;
+              createActivity({
+                parkId: chosen.id,
+                title,
+                category,
+                description,
+                startsAt: new Date(startsAt).getTime(),
+                endsAt: new Date(endsAt).getTime(),
+                capacity,
+                visibility,
+                inviteCode: visibility === 'private' ? `PARC-${Math.floor(1000 + Math.random() * 9000)}` : undefined,
+                zkGate: visibility === 'private',
+                x: player.x + (activities.filter((item) => item.parkId === chosen.id).length % 5) * 36,
+                y: player.y + Math.floor(activities.filter((item) => item.parkId === chosen.id).length / 5) * 28,
+              });
+              enterPark(chosen.slug);
+            }}
+          >
+            Publish activity
+          </button>
+          <button className="ghost-btn" onClick={() => setChosenId(selectedParkId ?? chosenId)}>
+            Use my current GPS spot
+          </button>
+        </div>
       </div>
-    </aside>
+    </section>
   );
 }

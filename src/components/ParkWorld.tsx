@@ -18,6 +18,7 @@ export function ParkWorld() {
   const walkMode = useParcumStore((s) => s.walkMode);
   const recenterNonce = useParcumStore((s) => s.recenterNonce);
   const activities = useParcumStore((s) => s.activities);
+  const livePeople = useParcumStore((s) => s.livePeople);
   const walkTo = useParcumStore((s) => s.walkTo);
   const selectActivity = useParcumStore((s) => s.selectActivity);
   const [satellite, setSatellite] = useState(false);
@@ -45,7 +46,8 @@ export function ParkWorld() {
         ],
         { padding: 28, pitch: 24, duration: 0, maxZoom: 19.4 },
       );
-      if (map.getZoom() < 18.7) map.setZoom(18.7);
+      const span = Math.max(park.bounds.north - park.bounds.south, park.bounds.east - park.bounds.west);
+      if (span < 0.006 && map.getZoom() < 18.4) map.setZoom(18.4);
     };
     map.on('load', framePark);
     window.setTimeout(framePark, 250);
@@ -86,7 +88,10 @@ export function ParkWorld() {
         el.className = 'activity-beacon';
         el.title = activity.title;
         el.setAttribute('aria-label', activity.title);
-        el.textContent = '';
+        const label = document.createElement('span');
+        label.className = 'activity-label';
+        label.textContent = activity.title;
+        el.appendChild(label);
         el.addEventListener('click', (event) => {
           event.stopPropagation();
           selectActivity(activity.id);
@@ -95,6 +100,21 @@ export function ParkWorld() {
       });
     return () => markers.forEach((marker) => marker.remove());
   }, [activities, park, satellite, selectActivity]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !park) return;
+    const people = livePeople
+      .filter((person) => person.parkId === park.id && person.id !== useParcumStore.getState().authUser?.id)
+      .map((person) => {
+        const el = document.createElement('div');
+        el.className = 'live-person';
+        el.title = person.name;
+        el.style.background = `hsl(${person.hue} 55% 58%)`;
+        return new maplibregl.Marker({ element: el }).setLngLat([person.lng, person.lat]).addTo(map);
+      });
+    return () => people.forEach((marker) => marker.remove());
+  }, [livePeople, park, satellite]);
 
   useEffect(() => {
     if (!park || !avatarRef.current) return;
@@ -128,7 +148,7 @@ function arpgStyle(): maplibregl.StyleSpecification {
   return {
     version: 8,
     sources: {},
-    layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#143325' } }],
+    layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#24312c' } }],
   };
 }
 
@@ -152,21 +172,28 @@ function paintGeometry(map: maplibregl.Map, geometry: ParkGeometry, satellite: b
       type: 'fill',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'boundary'],
-      paint: { 'fill-color': '#1f6b3c', 'fill-opacity': satellite ? 0.18 : 0.55 },
+      paint: { 'fill-color': '#3f8f58', 'fill-opacity': satellite ? 0.22 : 0.88 },
+    },
+    {
+      id: 'park-edge',
+      type: 'line',
+      source: 'park',
+      filter: ['==', ['get', 'kind'], 'boundary'],
+      paint: { 'line-color': '#123322', 'line-width': 6, 'line-opacity': satellite ? 0.25 : 0.45, 'line-blur': 1.2 },
     },
     {
       id: 'park-water',
       type: 'fill',
       source: 'park',
       filter: ['all', ['==', ['get', 'kind'], 'water'], ['==', ['geometry-type'], 'Polygon']],
-      paint: { 'fill-color': '#3aa0c8', 'fill-opacity': 0.78 },
+      paint: { 'fill-color': '#6ec8d4', 'fill-opacity': 0.82 },
     },
     {
       id: 'park-paths',
       type: 'line',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'path'],
-      paint: { 'line-color': '#e2c48a', 'line-width': 4, 'line-opacity': 0.95 },
+      paint: { 'line-color': '#f2e2b8', 'line-width': 5, 'line-opacity': 0.95 },
     },
     {
       id: 'park-streams',
@@ -187,7 +214,7 @@ function paintGeometry(map: maplibregl.Map, geometry: ParkGeometry, satellite: b
       type: 'circle',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'tree'],
-      paint: { 'circle-radius': 5, 'circle-color': '#1f7a3e', 'circle-stroke-color': '#0d2a18', 'circle-stroke-width': 1 },
+      paint: { 'circle-radius': 8, 'circle-color': '#1d6b38', 'circle-stroke-color': 'rgba(8,30,16,0.35)', 'circle-stroke-width': 4 },
     },
     {
       id: 'park-amenities',

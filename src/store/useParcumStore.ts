@@ -18,7 +18,7 @@ import type {
 } from '../../shared/types.ts';
 import { seededActivities, seededChat, seededExplorers } from '../data/seed.ts';
 import { loadJson, saveJson } from '../lib/storage.ts';
-import { openRealtime, pingBackend } from '../lib/api.ts';
+import { openRealtime, pingBackend, sendRealtime } from '../lib/api.ts';
 import { backend, type AuthUser } from '../lib/backend.ts';
 import { searchUsParks } from '../lib/parkSearch.ts';
 import { discloseBadge, proveParkPresence, provisionMidnightIdentity } from '../lib/midnight/adapter.ts';
@@ -127,6 +127,7 @@ interface ParcumState {
   locationLocked: boolean;
   activeState: string | null;
   cameraTarget: { lat: number; lng: number; zoom: number; nonce: number } | null;
+  livePeople: Array<{ id: string; name: string; parkId: string; lat: number; lng: number; hue: number }>;
   exploreState: (code: string) => Promise<void>;
   exploreQuery: (query?: string) => Promise<void>;
 }
@@ -209,6 +210,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   locationLocked: false,
   activeState: null,
   cameraTarget: null,
+  livePeople: [],
   usernameSuggestions: [],
   toast: null,
   visitedParks: loadJson('visited', []),
@@ -254,7 +256,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         // session optional
       }
       realtimeHandler = (payload) => {
-        const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage; activity?: Activity };
+        const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage; activity?: Activity; people?: Array<{ id: string; name: string; parkId: string; lat: number; lng: number; hue: number }> };
+        if (data.type === 'live' && data.people) {
+          set({ livePeople: data.people });
+        }
         if (data.type === 'presence' && data.explorers) {
           const incoming = new Set(data.explorers.map((explorer) => explorer.parkId));
           const kept = get().explorers.filter((explorer) => explorer.parkId && !incoming.has(explorer.parkId));
@@ -282,8 +287,11 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     const path = window.location.pathname.match(/^\/park\/([a-z0-9-]+)/i);
     if (path) get().enterPark(path[1]);
     else void get().beginQuest();
-    if (new URLSearchParams(window.location.search).get('google') === 'setup') {
+    const googleStatus = new URLSearchParams(window.location.search);
+    if (googleStatus.get('google') === 'setup') {
       set({ toast: 'Google sign-in needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the app secrets.', panel: 'profile' });
+    } else if (googleStatus.get('google') === 'failed') {
+      set({ toast: googleStatus.get('reason') || 'Google sign-in did not finish.', panel: 'profile' });
     }
     try {
       const { App } = await import('@capacitor/app');
@@ -1005,7 +1013,16 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         walkMode: 'gps',
         player: { x: mapped.x, y: mapped.y },
         heading,
-        gpsStatus: mapped.inside ? 'GPS walking the park' : 'GPS outside park bounds — avatar clamped',
+        gpsStatus: mapped.inside ? 'Live GPS Active' : 'GPS outside park bounds — avatar clamped',
+      });
+      const profile = get().profile;
+      sendRealtime(socket, {
+        type: 'here',
+        parkId: park.id,
+        lat,
+        lng,
+        name: profile.name,
+        hue: profile.avatarHue,
       });
     };
     try {
@@ -1030,7 +1047,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
     gpsWatch = navigator.geolocation.watchPosition(
       (pos) => onFix(pos.coords.latitude, pos.coords.longitude),
-      () => set({ gpsStatus: 'GPS permission denied — simulator remains available' }),
+      () => set({ gpsStatus: 'GPS permission denied — simulator remains available', toast: 'Location permission is off. Use Walk preview, or allow GPS to walk live.' }),
       { enableHighAccuracy: true },
     );
   },

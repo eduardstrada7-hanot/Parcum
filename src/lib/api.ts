@@ -7,6 +7,10 @@ export async function pingBackend(): Promise<boolean> {
   }
 }
 
+export function sendRealtime(socket: WebSocket | null, payload: unknown) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+}
+
 export function openRealtime(onMessage: (data: unknown) => void): WebSocket | null {
   try {
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';

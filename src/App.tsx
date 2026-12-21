@@ -23,7 +23,6 @@ export default function App() {
   const leavePark = useParcumStore((s) => s.leavePark);
   const parkId = useParcumStore((s) => s.selectedParkId);
   const enableGps = useParcumStore((s) => s.enableGps);
-  const gpsStatus = useParcumStore((s) => s.gpsStatus);
   const walkMode = useParcumStore((s) => s.walkMode);
   const toast = useParcumStore((s) => s.toast);
   const celebrate = useParcumStore((s) => s.celebrate);
@@ -77,14 +76,9 @@ export default function App() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {stage === 'park' && (
-              <button className="ghost-btn !px-3 !py-1 text-sm" onClick={leavePark}>
-                USA map
-              </button>
-            )}
-            {stage === 'park' && (
-              <button className="ghost-btn !px-3 !py-1 text-sm" onClick={() => void enableGps()}>
-                {walkMode === 'gps' ? 'GPS on' : 'Use GPS'}
+            {(stage === 'park' || panel === 'create') && (
+              <button className="ghost-btn !px-3 !py-1 text-sm" onClick={() => { setPanel('none'); leavePark(); }}>
+                ← Back to Map
               </button>
             )}
             {!authUser && (
@@ -105,11 +99,13 @@ export default function App() {
           <div className="relative h-full w-full">
             <ParkWorld />
             <div className="absolute left-3 top-3 z-10 flex flex-col gap-2">
-              <div className="panel rounded-2xl px-3 py-2">
-                <p className="text-xs text-[var(--muted)]">
-                  {walkMode === 'gps' ? 'GPS walk' : 'Walk simulator'} · {gpsStatus}
-                </p>
-              </div>
+              <button className="gold-btn inline-flex items-center gap-2 !px-4 !py-2 text-sm" onClick={() => void enableGps()}>
+                {walkMode === 'gps' && <span className="live-dot" />}
+                {walkMode === 'gps' ? 'Live GPS Active' : "I'm in the park — Use GPS"}
+              </button>
+              <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => useParcumStore.setState({ walkMode: 'sim', gpsStatus: 'Walk preview' })}>
+                {walkMode === 'gps' ? 'Walk preview' : 'Simulate walk'}
+              </button>
               <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => recenterOnMe()}>
                 Recenter on Me
               </button>
@@ -153,11 +149,9 @@ export default function App() {
           <button className="ghost-btn flex flex-col items-center !px-2 !py-1 text-[10px]" onClick={() => setPanel(panel === 'qr' ? 'none' : 'qr')}>
             <QrCode size={16} /> QR Code
           </button>
-          {stage === 'park' && (
-            <button className="gold-btn !px-3 !py-2 text-xs" onClick={() => setPanel('create')}>
-              + Host
-            </button>
-          )}
+          <button className="gold-btn !px-3 !py-2 text-xs" onClick={() => setPanel('create')}>
+            + Create Activity
+          </button>
         </nav>
       )}
     </div>

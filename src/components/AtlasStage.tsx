@@ -11,6 +11,7 @@ export function AtlasStage() {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const parks = useParcumStore((s) => s.parks);
+  const activities = useParcumStore((s) => s.activities);
   const nearbyParks = useParcumStore((s) => s.nearbyParks);
   const cameraTarget = useParcumStore((s) => s.cameraTarget);
   const questLabel = useParcumStore((s) => s.questLabel);
@@ -129,17 +130,26 @@ export function AtlasStage() {
     const place = () => {
       markersRef.current.forEach((marker) => marker.remove());
       const source = nearbyParks.length ? nearbyParks : parks;
-      markersRef.current = source.slice(0, 80).map((park) => {
+      markersRef.current = source.slice(0, 80).map((park, index) => {
+        const count = activities.filter((activity) => activity.parkId === park.id).length;
         const el = document.createElement('button');
         el.className = 'park-beacon';
-        el.title = park.name;
         el.setAttribute('aria-label', park.name);
+        const tip = document.createElement('span');
+        tip.className = 'park-tip';
+        tip.textContent = `${park.name} · ${park.city}, ${park.state} · ${count} live`;
+        el.appendChild(tip);
         el.addEventListener('click', (event) => {
           event.stopPropagation();
-          map.flyTo({ center: [park.lng, park.lat], zoom: 14.5, pitch: 40, speed: 0.9 });
-          window.setTimeout(() => enterPark(park.slug), 700);
+          event.preventDefault();
+          if (useParcumStore.getState().panel === 'create') {
+            useParcumStore.setState({ selectedParkId: park.id });
+            return;
+          }
+          enterPark(park.slug);
         });
-        return new maplibregl.Marker({ element: el }).setLngLat([park.lng, park.lat]).addTo(map);
+        const crowd = source.slice(0, index).filter((other) => Math.hypot(other.lat - park.lat, other.lng - park.lng) < 0.004).length;
+        return new maplibregl.Marker({ element: el, offset: [crowd * 14, crowd * -10] }).setLngLat([park.lng, park.lat]).addTo(map);
       });
     };
     place();
@@ -151,7 +161,7 @@ export function AtlasStage() {
       window.clearTimeout(stop);
       map.off('load', place);
     };
-  }, [nearbyParks, parks, enterPark, basemap]);
+  }, [nearbyParks, parks, activities, enterPark, basemap]);
 
   const list = nearbyParks.length ? nearbyParks : [];
 

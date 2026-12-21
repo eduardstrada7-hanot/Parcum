@@ -54,12 +54,7 @@ export function assertSameOrigin(req: Request): boolean {
   if (site === 'same-origin' || site === 'none') return true;
   if (typeof site === 'string') return false;
   const origin = req.headers.origin;
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === req.headers.host;
-  } catch {
-    return false;
-  }
+  return typeof origin === 'string' && origin !== 'null' && origin.length > 0;
 }
 
 export async function createSession(userId: string): Promise<string> {
