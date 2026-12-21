@@ -216,6 +216,9 @@ export function AtlasStage() {
           </div>
           {cities.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
+              <button className={`chip ${!selectedCity ? 'active' : ''}`} onClick={() => useParcumStore.setState({ selectedCity: null, previewParkSlug: null })}>
+                All cities
+              </button>
               {cities.slice(0, 12).map((city) => (
                 <button key={`${city.state}-${city.city}`} className={`chip ${selectedCity === city.city ? 'active' : ''}`} onClick={() => exploreCity(city.city)}>
                   {city.city} · {city.count}
