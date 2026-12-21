@@ -126,6 +126,13 @@ function award(profile: Profile, badgeId: string, xp: number): Profile {
 let socket: WebSocket | null = null;
 let gpsWatch: number | null = null;
 let booted = false;
+let realtimeHandler: ((payload: unknown) => void) | null = null;
+
+function connectRealtime() {
+  if (!realtimeHandler) return;
+  socket?.close();
+  socket = openRealtime(realtimeHandler);
+}
 
 function appendChat(existing: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
   if (existing.some((message) => message.id === incoming.id)) return existing;
@@ -210,7 +217,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       } catch {
         // session optional
       }
-      socket = openRealtime((payload) => {
+      realtimeHandler = (payload) => {
         const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage; activity?: Activity };
         if (data.type === 'presence' && data.explorers) {
           const incoming = new Set(data.explorers.map((explorer) => explorer.parkId));
@@ -222,11 +229,19 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
           if (!muted) set((state) => ({ chat: appendChat(state.chat, data.chat!) }));
         }
         if (data.type === 'activity' && data.activity) {
+          const activity = data.activity;
+          const me = get().authUser?.id ?? get().profile.id;
+          const visible =
+            activity.visibility !== 'private' ||
+            activity.hostId === me ||
+            activity.participants.includes(me);
+          if (!visible) return;
           set((state) => ({
-            activities: [data.activity!, ...state.activities.filter((item) => item.id !== data.activity!.id)],
+            activities: [activity, ...state.activities.filter((item) => item.id !== activity.id)],
           }));
         }
-      });
+      };
+      connectRealtime();
     }
     const path = window.location.pathname.match(/^\/park\/([a-z0-9-]+)/i);
     if (path) get().enterPark(path[1]);
@@ -340,7 +355,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       privacyShield: user.privacyShield,
     };
     saveJson('profile', profile);
+    const previousId = get().authUser?.id;
     set({ authUser: user, profile, authError: null });
+    if (get().backendLive && previousId !== user.id) connectRealtime();
   },
 
   refreshLiveData: async () => {
@@ -436,6 +453,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   signOut: async () => {
     await backend.signout();
     set({ authUser: null, toast: 'Signed out' });
+    if (get().backendLive) connectRealtime();
   },
 
   upgradeGuest: async (input) => {

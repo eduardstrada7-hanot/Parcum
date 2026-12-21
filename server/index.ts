@@ -1,5 +1,5 @@
-import cors from 'cors';
 import express from 'express';
+import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -24,6 +24,7 @@ import {
 } from './auth';
 import { databaseKind, query, startDatabase } from './db';
 import { seedIfEmpty } from './seed';
+import { canReceiveChat } from './realtime';
 import { evaluateRewards, rewardShowcase } from './rewards';
 import { sponsorFinalizedTransaction } from './sponsor';
 
@@ -33,8 +34,26 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 
 const app = express();
-app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '200kb' }));
+
+const writeBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function clientKey(req: express.Request): string {
+  return String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? 'local').split(',')[0].trim();
+}
+
+function allowBurst(req: express.Request, bucket: string, limit: number, windowMs: number): boolean {
+  const key = `${bucket}:${clientKey(req)}`;
+  const now = Date.now();
+  const current = writeBuckets.get(key);
+  if (!current || current.resetAt <= now) {
+    writeBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (current.count >= limit) return false;
+  current.count += 1;
+  return true;
+}
 
 const explorers: Explorer[] = PARKS.flatMap((park, parkIndex) =>
   Array.from({ length: 3 }, (_, i) => ({
@@ -80,6 +99,16 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.post('/api/midnight/sponsor', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'sponsor', 30, 60_000)) {
+    res.status(429).json({ accepted: false, reason: 'Please wait a moment and try again.' });
+    return;
+  }
+  const user = await userFromRequest(req);
+  if (!user) {
+    res.status(401).json({ accepted: false, reason: 'Sign in to confirm a park visit.' });
+    return;
+  }
   const tx = req.body as FinalizedTransaction;
   if (!tx?.binding || !tx.signature || !tx.disclosed) {
     res.status(400).json({ accepted: false, reason: 'invalid transaction' });
@@ -142,6 +171,10 @@ app.get('/api/auth/me', async (req, res) => {
 
 app.post('/api/auth/signup', async (req, res) => {
   if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'signup', 8, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before creating another account.' });
+    return;
+  }
   const displayName = String(req.body?.displayName ?? '').trim();
   const username = String(req.body?.username ?? '').trim().toLowerCase();
   const email = String(req.body?.email ?? '').trim().toLowerCase();
@@ -190,6 +223,10 @@ app.post('/api/auth/signin', async (req, res) => {
 
 app.post('/api/auth/guest', async (req, res) => {
   if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'guest', 12, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before starting another guest visit.' });
+    return;
+  }
   const displayName = String(req.body?.displayName ?? 'Guest Explorer').trim() || 'Guest Explorer';
   const existing = await userFromRequest(req);
   if (existing) {
@@ -337,7 +374,7 @@ app.post('/api/activities', async (req, res) => {
   }
   const id = newId('act');
   const visibility = req.body?.visibility === 'private' ? 'private' : 'public';
-  const invite = visibility === 'private' ? `PARC-${Math.floor(1000 + Math.random() * 9000)}` : null;
+  const invite = visibility === 'private' ? `PARC-${randomBytes(5).toString('hex').toUpperCase()}` : null;
   await query(
     `INSERT INTO activities (
       id, park_id, park_slug, host_id, host_name, title, category, description,
@@ -367,7 +404,7 @@ app.post('/api/activities', async (req, res) => {
   const rewards = await evaluateRewards(user.id);
   const row = (await query<Record<string, unknown>>('SELECT * FROM activities WHERE id = $1', [id]))[0];
   const activity = mapActivity(row, [user.id]);
-  broadcast({ type: 'activity', activity });
+  broadcastActivity(activity);
   res.json({ activity, unlocked: rewards.unlocked });
 });
 
@@ -444,14 +481,17 @@ app.post('/api/activities/:id/checkin', async (req, res) => {
     ],
   );
   await awardBadge(user.id, 'park-pioneer', 55);
-  if (nullifier) await awardBadge(user.id, 'zk-guardian', 70);
+  const receipt = req.body?.receipt as { accepted?: boolean; binding?: string } | undefined;
+  if (nullifier && receipt?.accepted === true && typeof receipt.binding === 'string' && receipt.binding.length > 8) {
+    await awardBadge(user.id, 'zk-guardian', 70);
+  }
   await query('UPDATE users SET current_park_id = $1 WHERE id = $2', [row.park_id, user.id]);
   const rewards = await evaluateRewards(user.id);
   if (row.host_id && row.host_id !== user.id) await evaluateRewards(String(row.host_id));
   user = (await userFromRequest(req))!;
   const people = await query<{ user_id: string }>('SELECT user_id FROM checkins WHERE activity_id = $1', [row.id]);
   const activity = mapActivity(row, people.map((person) => person.user_id));
-  broadcast({ type: 'activity', activity });
+  broadcastActivity(activity);
   res.json({ user, activity, unlocked: rewards.unlocked });
 });
 
@@ -687,7 +727,7 @@ app.post('/api/chat', async (req, res) => {
     ]);
     await awardBadge(user.id, 'community-bard', 15);
   }
-  broadcast({ type: 'chat', chat: message });
+  broadcastChat(message);
   res.json({ message });
 });
 
@@ -707,19 +747,49 @@ if (existsSync(dist)) {
 
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
-const sockets = new Set<WebSocket>();
+
+interface LiveSocket {
+  socket: WebSocket;
+  userId: string | null;
+}
+
+const sockets = new Set<LiveSocket>();
+
+function send(socket: WebSocket, payload: unknown) {
+  if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
+}
 
 function broadcast(payload: unknown) {
-  const data = JSON.stringify(payload);
-  for (const socket of sockets) {
-    if (socket.readyState === socket.OPEN) socket.send(data);
+  for (const client of sockets) send(client.socket, payload);
+}
+
+function broadcastChat(message: ChatMessage) {
+  const payload = { type: 'chat', chat: message };
+  for (const client of sockets) {
+    if (canReceiveChat(message.channel, client.userId)) send(client.socket, payload);
   }
 }
 
-wss.on('connection', (socket) => {
-  sockets.add(socket);
-  socket.send(JSON.stringify({ type: 'presence', explorers }));
-  socket.on('close', () => sockets.delete(socket));
+function broadcastActivity(activity: ReturnType<typeof mapActivity>) {
+  const safe = { ...activity, inviteCode: undefined };
+  if (activity.visibility !== 'private') {
+    broadcast({ type: 'activity', activity: safe });
+    return;
+  }
+  const audience = new Set([activity.hostId, ...activity.participants]);
+  for (const client of sockets) {
+    if (client.userId && audience.has(client.userId)) send(client.socket, { type: 'activity', activity: safe });
+  }
+}
+
+wss.on('connection', (socket, req) => {
+  const client: LiveSocket = { socket, userId: null };
+  sockets.add(client);
+  void userFromRequest({ headers: { cookie: req.headers.cookie } } as express.Request).then((user) => {
+    client.userId = user?.id ?? null;
+  });
+  send(socket, { type: 'presence', explorers });
+  socket.on('close', () => sockets.delete(client));
 });
 
 setInterval(() => {

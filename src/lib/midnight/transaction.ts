@@ -42,6 +42,7 @@ export async function requestSponsoredFee(
     try {
       const response = await fetch('/api/midnight/sponsor', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(tx),
         signal: AbortSignal.timeout(5000),
