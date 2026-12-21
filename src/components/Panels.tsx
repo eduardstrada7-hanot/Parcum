@@ -8,6 +8,52 @@ import { parkNativeUri, parkQrDataUrl, parkQrSvg, parkWebUrl, parseParkTarget } 
 import { passkeySupported } from '../lib/midnight/identity.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 
+function FriendsBlock() {
+  const friends = useParcumStore((s) => s.friends);
+  const incoming = useParcumStore((s) => s.incomingFriends);
+  const addFriend = useParcumStore((s) => s.addFriend);
+  const acceptFriend = useParcumStore((s) => s.acceptFriend);
+  const removeFriend = useParcumStore((s) => s.removeFriend);
+  const openDm = useParcumStore((s) => s.openDm);
+  const sendInvite = useParcumStore((s) => s.sendInvite);
+  const activities = useParcumStore((s) => s.activities);
+  const parkId = useParcumStore((s) => s.selectedParkId);
+  const [username, setUsername] = useState('');
+  const inviteActivity = activities.find((activity) => activity.parkId === parkId);
+  return (
+    <div className="mt-3 rounded-2xl border border-[var(--line)] p-2">
+      <p className="text-sm text-[var(--gold)]">Friends</p>
+      <div className="mt-2 flex gap-2">
+        <input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="Add friend by @username"
+          className="flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-1 text-sm"
+        />
+        <button className="gold-btn !px-3 !py-1 text-sm" onClick={() => void addFriend(username)}>Add</button>
+      </div>
+      {incoming.map((request) => (
+        <div key={request.id} className="mt-2 flex items-center justify-between text-sm">
+          <span>@{request.username} wants to be friends</span>
+          <button className="chip" onClick={() => void acceptFriend(request.id)}>Accept</button>
+        </div>
+      ))}
+      {friends.map((friend) => (
+        <div key={friend.id} className="mt-2 flex items-center justify-between gap-2 text-sm">
+          <span>@{friend.username}</span>
+          <div className="flex gap-1">
+            <button className="chip" onClick={() => openDm(friend.id)}>DM</button>
+            {inviteActivity && (
+              <button className="chip" onClick={() => sendInvite(friend.id, inviteActivity.id)}>Invite</button>
+            )}
+            <button className="chip" onClick={() => void removeFriend(friend.id)}>Remove</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ChatPanel() {
   const chat = useParcumStore((s) => s.chat);
   const channel = useParcumStore((s) => s.chatChannel);
@@ -18,9 +64,13 @@ export function ChatPanel() {
   const joinActivity = useParcumStore((s) => s.joinActivity);
   const activities = useParcumStore((s) => s.activities);
   const parkId = useParcumStore((s) => s.selectedParkId);
-  const explorers = useParcumStore((s) => s.explorers);
+  const friends = useParcumStore((s) => s.friends);
+  const muteParkChat = useParcumStore((s) => s.muteParkChat);
+  const mutedParks = useParcumStore((s) => s.mutedParks);
+  const toggleParkChatMute = useParcumStore((s) => s.toggleParkChatMute);
   const [text, setText] = useState('');
-  const messages = chat.filter((message) => message.channel === channel);
+  const parkMuted = Boolean(parkId && (muteParkChat || mutedParks.includes(parkId)));
+  const messages = chat.filter((message) => message.channel === channel && !(parkMuted && message.channel.startsWith('park:')));
 
   return (
     <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 flex flex-col rounded-3xl p-3 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
@@ -36,12 +86,24 @@ export function ChatPanel() {
             Park
           </button>
         )}
-        {explorers.slice(0, 4).map((npc) => (
-          <button key={npc.id} className="chip" onClick={() => useParcumStore.getState().openDm(npc.id)}>
-            {npc.name.split(' ')[0]}
+        {friends.map((friend) => (
+          <button key={friend.id} className="chip" onClick={() => useParcumStore.getState().openDm(friend.id)}>
+            @{friend.username}
           </button>
         ))}
       </div>
+      {parkId && (
+        <button className="ghost-btn mb-2 w-full !py-1 text-sm" onClick={() => void toggleParkChatMute(parkId)}>
+          {muteParkChat || mutedParks.includes(parkId) ? 'Turn park chat back on' : 'Mute park chat'}
+        </button>
+      )}
+      <button className="ghost-btn mb-2 w-full !py-1 text-sm" onClick={() => void toggleParkChatMute()}>
+        {muteParkChat ? 'Unmute all park chats' : 'Turn off park chat'}
+      </button>
+      {(muteParkChat || (parkId && mutedParks.includes(parkId) && channel.startsWith('park:'))) && channel.startsWith('park:') && (
+        <p className="mb-2 text-xs text-[var(--muted)]">Park chat is muted. Your walk stays quiet until you turn it back on.</p>
+      )}
+      <FriendsBlock />
       <div className="min-h-0 flex-1 space-y-2 overflow-auto pr-1">
         {messages.map((message) => (
           <div key={message.id} className="rounded-2xl bg-white/4 p-2">
@@ -105,11 +167,62 @@ export function ProfilePanel() {
   const profile = useParcumStore((s) => s.profile);
   const updateProfile = useParcumStore((s) => s.updateProfile);
   const discloseOwnedBadge = useParcumStore((s) => s.discloseOwnedBadge);
+  const rewards = useParcumStore((s) => s.rewards);
+  const authUser = useParcumStore((s) => s.authUser);
+  const authError = useParcumStore((s) => s.authError);
+  const signUp = useParcumStore((s) => s.signUp);
+  const signIn = useParcumStore((s) => s.signIn);
+  const signOut = useParcumStore((s) => s.signOut);
+  const upgradeGuest = useParcumStore((s) => s.upgradeGuest);
   const level = levelFromXp(profile.xp);
+  const [mode, setMode] = useState<'signin' | 'signup'>('signup');
+  const [displayName, setDisplayName] = useState(profile.name);
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [login, setLogin] = useState('');
 
   return (
     <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
       <p className="display text-xs tracking-[0.35em] text-[var(--gold)]">EXPLORER</p>
+      {!authUser || authUser.guest ? (
+        <div className="mb-4 rounded-2xl border border-[var(--line)] p-3">
+          <h3 className="display text-xl">{authUser?.guest ? 'Save your XP & Badges' : 'Sign Up / Sign In'}</h3>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            {authUser?.guest ? 'Create an account to keep this guest progress.' : 'Create a real explorer account or sign back in.'}
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button className={`chip ${mode === 'signup' ? 'active' : ''}`} onClick={() => setMode('signup')}>Sign Up</button>
+            <button className={`chip ${mode === 'signin' ? 'active' : ''}`} onClick={() => setMode('signin')}>Sign In</button>
+          </div>
+          <div className="mt-2 grid gap-2">
+            {mode === 'signup' && (
+              <>
+                <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+                <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </>
+            )}
+            {mode === 'signin' && (
+              <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Username or email" value={login} onChange={(e) => setLogin(e.target.value)} />
+            )}
+            <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            {authError && <p className="text-sm text-[var(--danger)]">{authError}</p>}
+            <button
+              className="gold-btn"
+              onClick={() => {
+                if (mode === 'signin') void signIn(login, password);
+                else if (authUser?.guest) void upgradeGuest({ displayName, username, email, password, archetype: profile.archetype });
+                else void signUp({ displayName, username, email, password, archetype: profile.archetype });
+              }}
+            >
+              {mode === 'signin' ? 'Sign In' : authUser?.guest ? 'Create Account' : 'Sign Up'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button className="ghost-btn mb-3" onClick={() => void signOut()}>Sign out</button>
+      )}
       <h3 className="display text-2xl">{profile.name}</h3>
       <p className="text-sm text-[var(--muted)]">
         Level {level.level} · {profile.xp} XP
@@ -149,25 +262,39 @@ export function ProfilePanel() {
           />
         </label>
       </div>
-      <h4 className="mt-4 text-sm text-[var(--gold)]">Badges & recognitions</h4>
+      <h4 className="mt-4 text-sm text-[var(--gold)]">Rewards & Badges</h4>
       <div className="mt-2 grid gap-2">
-        {BADGES.map((badge) => {
-          const owned = profile.badges.includes(badge.id);
-          return (
-            <div key={badge.id} className="rounded-2xl border border-[var(--line)] p-2">
-              <div className="flex items-center justify-between">
-                <strong className={owned ? 'text-[var(--leaf)]' : 'text-[var(--muted)]'}>{badge.name}</strong>
-                {owned && (
-                  <button className="chip" onClick={() => void discloseOwnedBadge(badge.id)}>
-                    Disclose
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-[var(--muted)]">{badge.description}</p>
+        {(rewards.length ? rewards : BADGES.map((badge) => ({
+          ...badge,
+          unlocked: profile.badges.includes(badge.id),
+          earnedAt: null,
+          progress: { current: profile.badges.includes(badge.id) ? 1 : 0, goal: badge.goal ?? 1 },
+        }))).map((badge) => (
+          <div key={badge.id} className="rounded-2xl border border-[var(--line)] p-2">
+            <div className="flex items-center justify-between">
+              <strong className={badge.unlocked ? 'text-[var(--leaf)]' : 'text-[var(--muted)]'}>{badge.name}</strong>
+              {badge.unlocked && (
+                <button className="chip" onClick={() => void discloseOwnedBadge(badge.id)}>
+                  Disclose
+                </button>
+              )}
             </div>
-          );
-        })}
+            <p className="text-xs text-[var(--muted)]">{badge.description}</p>
+            {badge.unlocked && badge.earnedAt && (
+              <p className="text-[10px] text-[var(--gold)]">Unlocked {new Date(badge.earnedAt).toLocaleString()}</p>
+            )}
+            {!badge.unlocked && (
+              <div className="mt-1">
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full bg-[var(--gold)]" style={{ width: `${Math.round((badge.progress.current / badge.progress.goal) * 100)}%` }} />
+                </div>
+                <p className="mt-1 text-[10px] text-[var(--muted)]">{badge.progress.current}/{badge.progress.goal}</p>
+              </div>
+            )}
+          </div>
+        ))}
       </div>
+      <FriendsBlock />
       <h4 className="mt-4 text-sm text-[var(--gold)]">Activity history</h4>
       <ul className="mt-2 space-y-1 text-sm text-[var(--muted)]">
         {profile.history.length === 0 && <li>No check-ins yet.</li>}
@@ -334,6 +461,7 @@ export function ActivityPanel() {
   const activity = useParcumStore((s) => s.activities.find((item) => item.id === id));
   const joinActivity = useParcumStore((s) => s.joinActivity);
   const guestCheckIn = useParcumStore((s) => s.guestCheckIn);
+  const authUser = useParcumStore((s) => s.authUser);
   const setPanel = useParcumStore((s) => s.setPanel);
   const player = useParcumStore((s) => s.player);
   const [guest, setGuest] = useState('Guest Explorer');
@@ -366,6 +494,17 @@ export function ActivityPanel() {
         <button className="ghost-btn" onClick={() => setPanel('none')}>
           Close
         </button>
+        {authUser && activity.hostId === authUser.id && (
+          <button
+            className="ghost-btn"
+            onClick={() => {
+              void fetch(`/api/activities/${activity.id}/cancel`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+              setPanel('none');
+            }}
+          >
+            Cancel activity
+          </button>
+        )}
       </div>
       <div className="mt-3 grid gap-2">
         <input
@@ -394,7 +533,7 @@ export function CreatePanel() {
 
   return (
     <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:w-[380px]">
-      <h3 className="display text-2xl">Pin an activity</h3>
+      <h3 className="display text-2xl">Host Activity</h3>
       <div className="mt-3 grid gap-2">
         <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={title} onChange={(e) => setTitle(e.target.value)} />
         <select

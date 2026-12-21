@@ -14,6 +14,7 @@ import type {
 import { seededActivities, seededChat, seededExplorers } from '../data/seed.ts';
 import { loadJson, saveJson } from '../lib/storage.ts';
 import { openRealtime, pingBackend } from '../lib/api.ts';
+import { backend, type AuthUser } from '../lib/backend.ts';
 import { searchUsParks } from '../lib/parkSearch.ts';
 import { discloseBadge, proveParkPresence, provisionMidnightIdentity } from '../lib/midnight/adapter.ts';
 import { backupIdentityWithPasskey } from '../lib/midnight/identity.ts';
@@ -48,6 +49,8 @@ interface ParcumState {
   selectedActivityId: string | null;
   backendLive: boolean;
   midnight: MidnightConnection | null;
+  authUser: AuthUser | null;
+  authError: string | null;
   lastProof: ZkProofBundle | null;
   toast: string | null;
   visitedParks: string[];
@@ -66,6 +69,23 @@ interface ParcumState {
   openDm: (peerId: string) => void;
   selectActivity: (id: string | null) => void;
   updateProfile: (patch: Partial<Profile>) => void;
+  applyUser: (user: AuthUser) => void;
+  signUp: (input: { displayName: string; username: string; email: string; password: string; archetype: string }) => Promise<boolean>;
+  signIn: (login: string, password: string) => Promise<boolean>;
+  signOut: () => Promise<void>;
+  upgradeGuest: (input: { displayName: string; username: string; email: string; password: string; archetype: string }) => Promise<boolean>;
+  refreshLiveData: () => Promise<void>;
+  rewards: Array<{ id: string; name: string; description: string; unlocked: boolean; earnedAt: number | null; progress: { current: number; goal: number } }>;
+  friends: Array<{ id: string; username: string; display_name: string; current_park_id: string | null }>;
+  incomingFriends: Array<{ id: string; username: string; display_name: string }>;
+  muteParkChat: boolean;
+  mutedParks: string[];
+  celebrate: string | null;
+  addFriend: (username: string) => Promise<void>;
+  acceptFriend: (id: string) => Promise<void>;
+  removeFriend: (id: string) => Promise<void>;
+  toggleParkChatMute: (parkId?: string) => Promise<void>;
+  refreshSocial: () => Promise<void>;
   guestCheckIn: (name: string, activityId: string) => void;
   joinActivity: (activityId: string, inviteCode?: string) => Promise<boolean>;
   createActivity: (input: Omit<Activity, 'id' | 'participants' | 'hostId' | 'hostName'>) => void;
@@ -138,7 +158,15 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   selectedActivityId: null,
   backendLive: false,
   midnight: null,
+  authUser: null,
+  authError: null,
   lastProof: null,
+  rewards: [],
+  friends: [],
+  incomingFriends: [],
+  muteParkChat: false,
+  mutedParks: [],
+  celebrate: null,
   toast: null,
   visitedParks: loadJson('visited', []),
 
@@ -174,15 +202,29 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     const live = await pingBackend();
     set({ backendLive: live });
     if (live) {
+      try {
+        const me = await backend.me();
+        if (me.user) get().applyUser(me.user);
+        await get().refreshLiveData();
+        await get().refreshSocial();
+      } catch {
+        // session optional
+      }
       socket = openRealtime((payload) => {
-        const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage };
+        const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage; activity?: Activity };
         if (data.type === 'presence' && data.explorers) {
           const incoming = new Set(data.explorers.map((explorer) => explorer.parkId));
           const kept = get().explorers.filter((explorer) => explorer.parkId && !incoming.has(explorer.parkId));
           set({ explorers: [...data.explorers, ...kept] });
         }
         if (data.type === 'chat' && data.chat) {
-          set((state) => ({ chat: appendChat(state.chat, data.chat!) }));
+          const muted = data.chat.channel.startsWith('park:') && (get().muteParkChat || get().mutedParks.includes(data.chat.channel.slice(5)));
+          if (!muted) set((state) => ({ chat: appendChat(state.chat, data.chat!) }));
+        }
+        if (data.type === 'activity' && data.activity) {
+          set((state) => ({
+            activities: [data.activity!, ...state.activities.filter((item) => item.id !== data.activity!.id)],
+          }));
         }
       });
     }
@@ -224,6 +266,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       profile,
       target: null,
     });
+    if (get().backendLive) {
+      void get().refreshLiveData();
+      if (get().authUser) void backend.presence(park.id);
+    }
   },
 
   leavePark: () => {
@@ -268,20 +314,171 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   setChatChannel: (chatChannel) => set({ chatChannel, dmPeerId: chatChannel.startsWith('dm:') ? get().dmPeerId : null }),
   openDm: (peerId) => {
     const ids = [get().profile.id, peerId].sort();
-    set({ panel: 'chat', chatChannel: `dm:${ids[0]}:${ids[1]}`, dmPeerId: peerId });
+    const channel = `dm:${ids[0]}:${ids[1]}`;
+    set({ panel: 'chat', chatChannel: channel, dmPeerId: peerId });
+    if (get().backendLive) {
+      void backend.chat(channel).then((messages) => {
+        set({ chat: [...get().chat.filter((message) => message.channel !== channel), ...(messages as ChatMessage[])] });
+      }).catch((error: unknown) => {
+        set({ toast: error instanceof Error ? error.message : 'You can message people in your park, or friends. Add them by @username first.' });
+      });
+    }
   },
   selectActivity: (selectedActivityId) => set({ selectedActivityId, panel: selectedActivityId ? 'activity' : 'none' }),
 
+  applyUser: (user: AuthUser) => {
+    const profile: Profile = {
+      ...get().profile,
+      id: user.id,
+      name: user.displayName,
+      archetype: user.archetype as Profile['archetype'],
+      bio: user.bio,
+      avatarHue: user.avatarHue,
+      xp: user.xp,
+      badges: user.badges,
+      guest: user.guest,
+      privacyShield: user.privacyShield,
+    };
+    saveJson('profile', profile);
+    set({ authUser: user, profile, authError: null });
+  },
+
+  refreshLiveData: async () => {
+    if (!get().backendLive) return;
+    const parkId = get().selectedParkId ?? undefined;
+    const [activities, chat] = await Promise.all([
+      backend.activities(parkId) as Promise<Activity[]>,
+      backend.chat(get().chatChannel) as Promise<ChatMessage[]>,
+    ]);
+    set({
+      activities: parkId
+        ? [...activities, ...get().activities.filter((item) => item.parkId !== parkId)]
+        : activities,
+      chat: chat.length ? chat : get().chat,
+    });
+  },
+
+  refreshSocial: async () => {
+    if (!get().backendLive || !get().authUser) return;
+    try {
+      const [rewards, friends, prefs] = await Promise.all([backend.rewards(), backend.friends(), backend.prefs()]);
+      set({
+        rewards: rewards.badges,
+        friends: friends.friends,
+        incomingFriends: friends.incoming,
+        muteParkChat: prefs.muteParkChat,
+        mutedParks: prefs.mutedParks,
+      });
+    } catch {
+      // signed out or guest
+    }
+  },
+
+  addFriend: async (username) => {
+    try {
+      const result = await backend.addFriend(username);
+      set({ toast: result.status === 'requested' ? `Friend request sent to @${username.replace(/^@/, '')}` : 'You are now friends.' });
+      await get().refreshSocial();
+    } catch (error) {
+      set({ toast: error instanceof Error ? error.message : 'Could not add friend.' });
+    }
+  },
+
+  acceptFriend: async (id) => {
+    await backend.acceptFriend(id);
+    await get().refreshSocial();
+  },
+
+  removeFriend: async (id) => {
+    await backend.removeFriend(id);
+    await get().refreshSocial();
+  },
+
+  toggleParkChatMute: async (parkId) => {
+    const mutedParks = parkId
+      ? get().mutedParks.includes(parkId)
+        ? get().mutedParks.filter((id) => id !== parkId)
+        : [...get().mutedParks, parkId]
+      : get().mutedParks;
+    const muteParkChat = parkId ? get().muteParkChat : !get().muteParkChat;
+    const prefs = await backend.savePrefs({ muteParkChat, mutedParks });
+    set({
+      muteParkChat: prefs.muteParkChat,
+      mutedParks: prefs.mutedParks,
+      toast: prefs.muteParkChat || (parkId && prefs.mutedParks.includes(parkId)) ? 'Park chat muted' : 'Park chat on',
+    });
+  },
+
+  signUp: async (input) => {
+    try {
+      const result = await backend.signup(input);
+      get().applyUser(result.user);
+      set({ toast: `Welcome, ${result.user.displayName}` });
+      return true;
+    } catch (error) {
+      set({ authError: error instanceof Error ? error.message : 'Could not create account.' });
+      return false;
+    }
+  },
+
+  signIn: async (login, password) => {
+    try {
+      const result = await backend.signin({ login, password });
+      get().applyUser(result.user);
+      set({ toast: `Signed in as ${result.user.displayName}` });
+      return true;
+    } catch (error) {
+      set({ authError: error instanceof Error ? error.message : 'Could not sign in.' });
+      return false;
+    }
+  },
+
+  signOut: async () => {
+    await backend.signout();
+    set({ authUser: null, toast: 'Signed out' });
+  },
+
+  upgradeGuest: async (input) => {
+    try {
+      const result = await backend.upgrade(input);
+      get().applyUser(result.user);
+      set({ toast: 'Account saved. Your XP and badges stayed with you.' });
+      return true;
+    } catch (error) {
+      set({ authError: error instanceof Error ? error.message : 'Could not save account.' });
+      return false;
+    }
+  },
+
   updateProfile: (patch) => {
-    const profile = { ...get().profile, ...patch, guest: false };
+    const profile = { ...get().profile, ...patch, guest: get().authUser?.guest ?? false };
     saveJson('profile', profile);
     set({ profile });
+    if (get().backendLive && get().authUser) {
+      void backend.updateProfile({
+        displayName: profile.name,
+        bio: profile.bio,
+        archetype: profile.archetype,
+        avatarHue: profile.avatarHue,
+        privacyShield: profile.privacyShield,
+      }).then((result) => get().applyUser(result.user)).catch(() => undefined);
+    }
   },
 
   guestCheckIn: (name, activityId) => {
-    const profile = { ...get().profile, name: name.trim() || 'Guest Explorer', guest: true };
+    const displayName = name.trim() || 'Guest Explorer';
+    const profile = { ...get().profile, name: displayName, guest: true };
     saveJson('profile', profile);
     set({ profile });
+    if (get().backendLive) {
+      void backend.guest(displayName).then((result) => {
+        get().applyUser(result.user);
+        void get().joinActivity(activityId);
+      }).catch((error: unknown) => {
+        set({ toast: error instanceof Error ? error.message : 'Guest check-in failed.' });
+      });
+      return;
+    }
     void get().joinActivity(activityId);
   },
 
@@ -291,6 +488,42 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     if (activity.visibility === 'private') {
       if (!inviteCode || inviteCode !== activity.inviteCode) {
         set({ toast: 'Private activity — invite code required.' });
+        return false;
+      }
+    }
+    if (get().backendLive) {
+      try {
+        if (!get().authUser) {
+          const guest = await backend.guest(get().profile.name);
+          get().applyUser(guest.user);
+        }
+        const park = parkById(activity.parkId);
+        let receipt: unknown;
+        let nullifier: string | undefined;
+        if (park && get().profile.privacyShield) {
+          const gps = worldToGps(get().player.x, get().player.y, park);
+          const sponsored = await proveParkPresence(
+            { parkId: park.id, lat: gps.lat, lng: gps.lng, bounds: park.bounds, epoch: 1 },
+            true,
+          );
+          receipt = sponsored.receipt;
+          nullifier = sponsored.proof.disclosed.nullifier;
+          set({ lastProof: sponsored.proof });
+        }
+        const result = await backend.checkin(activityId, { inviteCode, receipt, nullifier });
+        get().applyUser(result.user);
+        const updated = result.activity as Activity;
+        const unlocked = (result as { unlocked?: string[] }).unlocked ?? [];
+        set({
+          activities: get().activities.map((item) => (item.id === updated.id ? updated : item)),
+          toast: unlocked.length ? `Checked in · unlocked ${unlocked.join(', ')}` : 'Checked in · +55 XP',
+          celebrate: unlocked.length ? `Badge unlocked: ${unlocked.join(', ')}` : 'Checked in · +55 XP',
+          panel: get().authUser?.guest ? 'profile' : 'none',
+        });
+        void get().refreshSocial();
+        return true;
+      } catch (error) {
+        set({ toast: error instanceof Error ? error.message : 'Check-in failed.' });
         return false;
       }
     }
@@ -328,6 +561,27 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   },
 
   createActivity: (input) => {
+    if (get().backendLive) {
+      if (!get().authUser || get().authUser?.guest) {
+        set({ toast: 'Sign in to host an activity.', panel: 'profile' });
+        return;
+      }
+      void backend.createActivity(input).then((result) => {
+        const activity = result.activity as Activity;
+        set({
+          activities: [activity, ...get().activities.filter((item) => item.id !== activity.id)],
+          panel: 'none',
+          toast: activity.visibility === 'private' && activity.inviteCode
+            ? `Private activity saved. Invite code ${activity.inviteCode}`
+            : 'Activity saved and live in this park.',
+          celebrate: 'Host reward unlocked',
+        });
+        void get().refreshSocial();
+      }).catch((error: unknown) => {
+        set({ toast: error instanceof Error ? error.message : 'Could not host activity.' });
+      });
+      return;
+    }
     const activity: Activity = {
       ...input,
       id: `local-${Date.now()}`,
@@ -356,6 +610,19 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       ts: Date.now(),
       meta,
     };
+    if (get().backendLive) {
+      if (!get().authUser) {
+        set({ toast: 'Sign in or continue as a guest to chat.', panel: 'profile' });
+        return;
+      }
+      void backend.sendChat({ text: trimmed, channel: get().chatChannel, kind, meta }).then((result) => {
+        const saved = result.message as ChatMessage;
+        set({ chat: appendChat(get().chat, saved) });
+      }).catch((error: unknown) => {
+        set({ toast: error instanceof Error ? error.message : 'Message failed.' });
+      });
+      return;
+    }
     const chat = appendChat(get().chat, message);
     saveJson('chat', chat.slice(-200));
     let profile = get().profile;

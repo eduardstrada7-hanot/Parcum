@@ -116,4 +116,6 @@ export interface BadgeDef {
   id: string;
   name: string;
   description: string;
+  goal?: number;
+  track?: 'hosted' | 'privateHosted' | 'hostedCheckins' | 'checkins' | 'parks' | 'socialCheckins' | 'zkCheckins' | 'kudos';
 }

@@ -19,3 +19,6 @@ android/app/src/main/assets/capacitor.plugins.json
 .env.*
 !.env.example
 node_modules/.tmp
+data/*.db
+data/*.db-*
+.pglite/

@@ -71,7 +71,7 @@ export function UsaMapStage() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3 pb-24 md:p-5 md:pb-24">
+    <div className="flex h-full flex-col gap-3 p-3 pb-24 pt-2 md:p-5 md:pb-24">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="display text-xs tracking-[0.4em] text-[var(--gold)]">UNITED STATES</p>
@@ -171,8 +171,8 @@ export function UsaMapStage() {
                 const projected = projectUsa(cluster.lat, cluster.lng);
                 const spread = selectedCity || zoom >= 3.1
                   ? {
-                      x: projected.x + Math.cos((index / Math.max(clusters.length, 1)) * Math.PI * 2) * (clusters.length > 1 ? 1.8 : 0),
-                      y: projected.y * 0.8 + Math.sin((index / Math.max(clusters.length, 1)) * Math.PI * 2) * (clusters.length > 1 ? 1.8 : 0),
+                      x: projected.x + Math.cos((index / Math.max(clusters.length, 1)) * Math.PI * 2) * (clusters.length > 1 ? 2.6 : 0),
+                      y: projected.y * 0.8 + Math.sin((index / Math.max(clusters.length, 1)) * Math.PI * 2) * (clusters.length > 1 ? 2.6 : 0),
                     }
                   : { x: projected.x, y: projected.y * 0.8 };
                 const x = spread.x;
