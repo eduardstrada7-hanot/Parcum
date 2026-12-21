@@ -6,6 +6,10 @@ import { evaluateBest, freshDeck } from '../shared/arcade/poker.ts';
 import { rouletteOdds, settleRoulette } from '../shared/arcade/roulette.ts';
 import { playSlots, scoreSlots } from '../shared/arcade/slots.ts';
 import { refillChips, settleArcade } from '../shared/arcade/settle.ts';
+import { canJoinActivity, isActivityLive, remainingSlots } from '../shared/schedule.ts';
+import { normalizeGuestMemory } from '../shared/guestMemory.ts';
+import { seededActivities } from '../src/data/seed.ts';
+import { PARKS } from '../shared/parks.ts';
 
 const parks = [
   { city: 'Philadelphia', state: 'PA', lat: 39.94, lng: -75.17 },
@@ -122,5 +126,40 @@ describe('arcade persistence math', () => {
     expect(slots.grid).toHaveLength(3);
     expect(scoreSlots([['seven', 'seven', 'seven'], ['oak', 'oak', 'oak'], ['lantern', 'clover', 'crown']], 10).payout).toBeGreaterThan(0);
     expect(refillChips(0, 0, 10).chips).toBe(250);
+  });
+});
+
+describe('activity live window and slots', () => {
+  const start = 1_700_000_000_000;
+  const activity = { startsAt: start, endsAt: start + 60 * 60_000, capacity: 10, participants: ['a', 'b', 'c'] };
+
+  it('is live from 10 minutes before start until 5 minutes after end', () => {
+    expect(isActivityLive(activity, start - 10 * 60_000)).toBe(true);
+    expect(isActivityLive(activity, start - 10 * 60_000 - 1)).toBe(false);
+    expect(isActivityLive(activity, start + 65 * 60_000)).toBe(true);
+    expect(isActivityLive(activity, start + 65 * 60_000 + 1)).toBe(false);
+  });
+
+  it('blocks joins when no slots remain', () => {
+    expect(remainingSlots(activity)).toBe(7);
+    const full = { ...activity, participants: Array.from({ length: 10 }, (_, i) => `p${i}`) };
+    expect(canJoinActivity(full, 'new', start).ok).toBe(false);
+    expect(canJoinActivity(full, 'p1', start).ok).toBe(true);
+  });
+
+  it('seeds activities inside the live window around now', () => {
+    const now = Date.now();
+    const seeded = seededActivities(PARKS.slice(0, 2), now);
+    expect(seeded.some((item) => isActivityLive(item, now))).toBe(true);
+  });
+});
+
+describe('guest character persistence', () => {
+  it('restores a saved guest name and character id', () => {
+    expect(normalizeGuestMemory({ name: 'Maple Fox', avatarId: 'animal-fox' })).toEqual({
+      name: 'Maple Fox',
+      avatarId: 'animal-fox',
+    });
+    expect(normalizeGuestMemory({ name: '  ', avatarId: 'animal-fox' })).toBeNull();
   });
 });

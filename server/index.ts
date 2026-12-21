@@ -29,7 +29,7 @@ import {
   type SessionUser,
 } from './auth';
 import { databaseKind, query, startDatabase } from './db';
-import { seedIfEmpty } from './seed';
+import { refreshSeededActivityWindows, seedIfEmpty } from './seed';
 import { canReceiveChat } from './realtime';
 import { evaluateRewards, rewardShowcase } from './rewards';
 import { exchangeGoogleCode, googleConfigured, googleSetupMessage, usernameFromGoogle, verifyGoogleIdToken, type GoogleProfile } from './google';
@@ -40,6 +40,8 @@ import { actArcadePoker, arcadeStatus, playArcadeRoulette, playArcadeSlots, refi
 import { listNotifications, markNotificationsRead, notifyMatchingUsers } from './notify';
 import { AVATARS, avatarById } from '../shared/avatars';
 import { normalizeInterests } from '../shared/interests';
+import { canJoinActivity, isActivityLive } from '../shared/schedule';
+import { GEOMETRY_VERSION } from '../shared/geometry';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -447,8 +449,10 @@ app.get('/api/parks/:slug/geometry', async (req, res) => {
   const cached = (await query<{ payload: string; fetched_at: number }>('SELECT payload, fetched_at FROM park_geometry WHERE slug = $1', [req.params.slug]))[0];
   if (cached && Date.now() - Number(cached.fetched_at) < 1000 * 60 * 60 * 24 * 14) {
     const geometry = JSON.parse(cached.payload) as ParkGeometry;
-    res.json({ ...geometry, source: 'cache' });
-    return;
+    if (geometry.version === GEOMETRY_VERSION) {
+      res.json({ ...geometry, source: 'cache' });
+      return;
+    }
   }
   try {
     let geometry: ParkGeometry | null = null;
@@ -786,6 +790,8 @@ app.get('/api/activities', async (req, res) => {
       row.host_id === user?.id ||
       (invite && invite === row.invite_code);
     if (!allowed) continue;
+    const live = isActivityLive({ startsAt: Number(row.starts_at), endsAt: Number(row.ends_at) });
+    if (!live && row.host_id !== user?.id) continue;
     const people = await query<{ user_id: string }>('SELECT user_id FROM checkins WHERE activity_id = $1', [row.id]);
     const participants = people.map((person) => person.user_id);
     if (!participants.includes(String(row.host_id))) participants.unshift(String(row.host_id));
@@ -899,6 +905,19 @@ app.post('/api/activities/:id/checkin', async (req, res) => {
   }
   if (row.visibility === 'private' && row.host_id !== user.id && req.body?.inviteCode !== row.invite_code) {
     res.status(403).json({ error: 'This activity is private. Enter the invite code.' });
+    return;
+  }
+  const peopleNow = await query<{ user_id: string }>('SELECT user_id FROM checkins WHERE activity_id = $1', [row.id]);
+  const participantsNow = peopleNow.map((person) => person.user_id);
+  if (!participantsNow.includes(String(row.host_id))) participantsNow.unshift(String(row.host_id));
+  const join = canJoinActivity({
+    startsAt: Number(row.starts_at),
+    endsAt: Number(row.ends_at),
+    capacity: Number(row.capacity),
+    participants: participantsNow,
+  }, user.id);
+  if (!join.ok) {
+    res.status(409).json({ error: join.reason ?? 'You cannot join this activity.' });
     return;
   }
   const nullifier = typeof req.body?.nullifier === 'string' ? req.body.nullifier : null;
@@ -1365,6 +1384,7 @@ setInterval(() => {
 
 await startDatabase();
 await seedIfEmpty();
+await refreshSeededActivityWindows();
 
 server.listen(PORT, HOST, () => {
   console.log(`Parcum full-stack server on http://127.0.0.1:${PORT}`);

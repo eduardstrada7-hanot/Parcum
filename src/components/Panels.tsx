@@ -3,6 +3,7 @@ import { parkById } from '../../shared/parks.ts';
 
 import { BADGES } from '../../shared/badges.ts';
 import { ACTIVITY_INTERESTS } from '../../shared/interests.ts';
+import { remainingSlots, slotsLabel } from '../../shared/schedule.ts';
 import { levelFromXp } from '../../shared/levels.ts';
 import { ACTIVITY_CATEGORIES, ARCHETYPES } from '../../shared/types.ts';
 import { AvatarPicker } from './AvatarPicker.tsx';
@@ -191,6 +192,7 @@ export function ProfilePanel() {
   const parks = useParcumStore((s) => s.parks);
   const enterPark = useParcumStore((s) => s.enterPark);
   const rewardsStats = useParcumStore((s) => s.rewards);
+  const activities = useParcumStore((s) => s.activities);
   const continueWithGoogle = useParcumStore((s) => s.continueWithGoogle);
   const checkUsername = useParcumStore((s) => s.checkUsername);
   const usernameSuggestions = useParcumStore((s) => s.usernameSuggestions);
@@ -438,6 +440,12 @@ export function ProfilePanel() {
         ))}
       </div>
       <FriendsBlock />
+      <h4 className="mt-4 text-sm text-[var(--gold)]">Your scheduled activities</h4>
+      <ul className="mt-2 space-y-1 text-sm text-[var(--muted)]">
+        {activities.filter((activity) => activity.hostId === (authUser?.id ?? profile.id)).slice(0, 6).map((activity) => (
+          <li key={activity.id}>{activity.title} · {new Date(activity.startsAt).toLocaleString()} · {slotsLabel(activity)}</li>
+        ))}
+      </ul>
       <h4 className="mt-4 text-sm text-[var(--gold)]">Activity history</h4>
       <ul className="mt-2 space-y-1 text-sm text-[var(--muted)]">
         {profile.history.length === 0 && <li>No check-ins yet.</li>}
@@ -618,7 +626,10 @@ export function ActivityPanel() {
       <p className="text-xs text-[var(--gold)]">{activity.category}</p>
       <h3 className="display text-2xl">{activity.title}</h3>
       <p className="text-sm text-[var(--muted)]">
-        {park?.name} · host {activity.hostName} · {activity.participants.length}/{activity.capacity} · {dist}m
+        {park?.name} · host {activity.hostName} · {slotsLabel(activity)} · {dist}m
+      </p>
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        {new Date(activity.startsAt).toLocaleString()} – {new Date(activity.endsAt).toLocaleTimeString()}
       </p>
       <p className="mt-2 text-sm">{activity.description}</p>
       <p className="mt-2 text-xs text-[var(--leaf)]">Protected & Free (Sponsored by Parcum)</p>
@@ -631,8 +642,8 @@ export function ActivityPanel() {
         />
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button className="gold-btn" onClick={() => void joinActivity(activity.id, code || activity.inviteCode)}>
-          Check in
+        <button className="gold-btn" disabled={remainingSlots(activity) <= 0} onClick={() => void joinActivity(activity.id, code || activity.inviteCode)}>
+          {remainingSlots(activity) <= 0 ? 'Full' : authUser ? 'Join / Sign in' : 'Sign in to join'}
         </button>
         <button className="ghost-btn" onClick={() => setPanel('none')}>
           Close
@@ -680,9 +691,10 @@ export function CreatePanel() {
   const [category, setCategory] = useState<(typeof ACTIVITY_CATEGORIES)[number]>('Social');
   const [description, setDescription] = useState('A small gathering on the lawn.');
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
-  const [capacity, setCapacity] = useState(16);
-  const [startsAt, setStartsAt] = useState(() => new Date().toISOString().slice(0, 16));
-  const [endsAt, setEndsAt] = useState(() => new Date(Date.now() + 90 * 60_000).toISOString().slice(0, 16));
+  const [capacity, setCapacity] = useState(10);
+  const [day, setDay] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startTime, setStartTime] = useState(() => new Date().toTimeString().slice(0, 5));
+  const [endTime, setEndTime] = useState(() => new Date(Date.now() + 2 * 60 * 60_000).toTimeString().slice(0, 5));
   useEffect(() => {
     if (selectedParkId) setChosenId(selectedParkId);
   }, [selectedParkId]);
@@ -693,7 +705,7 @@ export function CreatePanel() {
   const mapParks = nearbyParks.length ? nearbyParks : parks.slice(0, 12);
 
   return (
-    <section className="panel absolute inset-x-3 bottom-24 top-20 z-20 overflow-auto rounded-3xl p-4 md:inset-x-8 md:bottom-24 md:top-20">
+    <section className="panel absolute inset-x-3 bottom-24 top-20 z-20 overflow-auto rounded-3xl p-4 pb-24 md:inset-x-8 md:bottom-24 md:top-20">
       <h3 className="display text-3xl">Create your activity in the park</h3>
       <p className="mt-1 text-sm text-[var(--muted)]">Pick a park from the map or search by name, then place the gathering.</p>
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1fr]">
@@ -733,9 +745,11 @@ export function CreatePanel() {
             ))}
           </select>
           <textarea className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description" />
-          <input type="datetime-local" className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
-          <input type="datetime-local" className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
-          <input type="number" className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} />
+          <label className="text-xs text-[var(--muted)]">Day<input type="date" className="mt-1 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={day} onChange={(e) => setDay(e.target.value)} /></label>
+          <label className="text-xs text-[var(--muted)]">Start time<input type="time" className="mt-1 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
+          <label className="text-xs text-[var(--muted)]">End time<input type="time" className="mt-1 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
+          <label className="text-xs text-[var(--muted)]">Number of open slots<input type="number" min={2} className="mt-1 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} /></label>
+          <p className="text-xs text-[var(--gold)]">Visible on the park map from 10 min before start until 5 min after end.</p>
           <select className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2" value={visibility} onChange={(e) => setVisibility(e.target.value as typeof visibility)}>
             <option value="public">Public</option>
             <option value="private">Private</option>
@@ -749,8 +763,8 @@ export function CreatePanel() {
                 title,
                 category,
                 description,
-                startsAt: new Date(startsAt).getTime(),
-                endsAt: new Date(endsAt).getTime(),
+                startsAt: new Date(`${day}T${startTime}`).getTime(),
+                endsAt: new Date(`${day}T${endTime}`).getTime(),
                 capacity,
                 visibility,
                 inviteCode: visibility === 'private' ? `PARC-${Math.floor(1000 + Math.random() * 9000)}` : undefined,

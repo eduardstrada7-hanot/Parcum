@@ -49,6 +49,28 @@ export default function App() {
   }, [boot]);
 
   useEffect(() => {
+    let frame = 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      useParcumStore.getState().tick(dt);
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const state = useParcumStore.getState();
+      if (state.backendLive) void state.refreshLiveData();
+      else useParcumStore.setState({ activities: [...state.activities] });
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
     const down = (e: KeyboardEvent) => setKey(e.key.toLowerCase(), true);
     const up = (e: KeyboardEvent) => setKey(e.key.toLowerCase(), false);
     window.addEventListener('keydown', down);

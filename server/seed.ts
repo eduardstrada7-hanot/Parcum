@@ -1,6 +1,15 @@
 import { PARKS } from '../shared/parks';
 import { query } from './db';
 
+export async function refreshSeededActivityWindows(now = Date.now()): Promise<void> {
+  const rows = await query<{ id: string; park_id: string }>('SELECT id, park_id FROM activities WHERE host_id LIKE $1', ['host-%']);
+  for (const row of rows) {
+    const index = Number(String(row.id).split('-act-')[1] ?? 0);
+    const start = now - 20 * 60_000 + index * 35 * 60_000;
+    await query('UPDATE activities SET starts_at = $1, ends_at = $2 WHERE id = $3', [start, start + 90 * 60_000, row.id]);
+  }
+}
+
 const CATEGORIES = ['Yoga', 'Live Music', 'Art', 'Fitness', 'Games', 'Nature', 'Social', 'Wellness'] as const;
 const TITLES: Record<(typeof CATEGORIES)[number], string[]> = {
   Yoga: ['Sunrise Vinyasa', 'Lawn Flow Circle', 'Moon Salutation'],
@@ -32,7 +41,7 @@ export async function seedIfEmpty(): Promise<void> {
     for (let i = 0; i < count; i += 1) {
       const category = CATEGORIES[(hash(`${park.id}:${i}`) + i) % CATEGORIES.length];
       const title = TITLES[category][hash(`${park.slug}:${i}:t`) % TITLES[category].length];
-      const start = now + ((i - 1) * 45 + (hash(park.id) % 20)) * 60_000;
+      const start = now - 20 * 60_000 + i * 35 * 60_000;
       const privateEvent = i === count - 1 && hash(park.id) % 3 === 0;
       await query(
         `INSERT INTO activities (

@@ -102,27 +102,44 @@ export function avatarsIn(category: AvatarCategory): AvatarDef[] {
   return AVATARS.filter((avatar) => avatar.category === category);
 }
 
+function shade(hex: string, amount: number): string {
+  const raw = hex.replace('#', '');
+  const num = Number.parseInt(raw.length === 3 ? raw.split('').map((part) => part + part).join('') : raw, 16);
+  const clamp = (value: number) => Math.max(0, Math.min(255, value));
+  const r = clamp((num >> 16) + amount);
+  const g = clamp(((num >> 8) & 255) + amount);
+  const b = clamp((num & 255) + amount);
+  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function eyes(cx1: number, cx2: number, cy: number, iris: string, glow = false): string {
+  const eye = (cx: number) =>
+    `<ellipse cx="${cx}" cy="${cy}" rx="6.2" ry="7.2" fill="#f7f1e6"/><circle cx="${cx}" cy="${cy + 0.4}" r="3.6" fill="${iris}"/><circle cx="${cx}" cy="${cy + 0.6}" r="1.7" fill="#120e0c"/><circle cx="${cx - 1.4}" cy="${cy - 1.6}" r="1.3" fill="#fff"/>${glow ? `<circle cx="${cx}" cy="${cy}" r="8" fill="${iris}" opacity="0.18"/>` : ''}`;
+  return `${eye(cx1)}${eye(cx2)}`;
+}
+
 function humanBits(look: Look): string {
   const hair = look.hair ?? '#1a120c';
+  const hairDark = shade(hair, -28);
   if (look.feature === 'curls') {
-    return `<circle cx="40" cy="34" r="8" fill="${hair}"/><circle cx="64" cy="30" r="9" fill="${hair}"/><circle cx="86" cy="36" r="8" fill="${hair}"/><path d="M34 48c4-16 52-16 56 0" fill="${hair}"/>`;
+    return `<circle cx="38" cy="36" r="10" fill="${hair}"/><circle cx="52" cy="28" r="11" fill="${hairDark}"/><circle cx="68" cy="26" r="12" fill="${hair}"/><circle cx="84" cy="30" r="11" fill="${hairDark}"/><circle cx="92" cy="42" r="9" fill="${hair}"/><path d="M32 52c6-18 58-18 64 2-10-8-46-8-64-2z" fill="${hair}"/>`;
   }
   if (look.feature === 'braid') {
-    return `<path d="M38 40c6-18 46-18 52 2v18c-8-10-44-10-52 0z" fill="${hair}"/><path d="M84 58c8 10 6 28-2 36" stroke="${hair}" stroke-width="7" fill="none" stroke-linecap="round"/>`;
+    return `<path d="M34 46c8-22 52-22 60 2v16c-10-12-48-12-60 0z" fill="${hair}"/><path d="M86 60c10 12 8 30-2 40" stroke="${hairDark}" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="84" cy="98" r="4" fill="${look.accent}"/>`;
   }
   if (look.feature === 'locs') {
-    return `<path d="M36 42c8-16 48-16 56 0" fill="${hair}"/><path d="M40 50v28M52 48v32M64 46v34M76 48v32M88 50v28" stroke="${hair}" stroke-width="5" stroke-linecap="round"/>`;
+    return `<path d="M34 46c8-18 52-18 60 0" fill="${hair}"/><path d="M40 50v34M50 46v38M62 44v40M74 46v38M86 50v34" stroke="${hair}" stroke-width="6" stroke-linecap="round"/><path d="M42 54v26M64 48v30M84 54v24" stroke="${hairDark}" stroke-width="2"/>`;
   }
   if (look.feature === 'beanie') {
-    return `<path d="M36 46c6-20 50-20 56 0v8H36z" fill="${look.cloth}"/><circle cx="64" cy="24" r="5" fill="${look.accent}"/>`;
+    return `<path d="M34 50c6-24 54-24 60 0v10H34z" fill="${look.cloth}"/><path d="M36 52h56" stroke="${shade(look.cloth, -30)}" stroke-width="4"/><circle cx="64" cy="24" r="6" fill="${look.accent}"/><circle cx="62" cy="22" r="2" fill="#fff" opacity="0.5"/>`;
   }
   if (look.feature === 'long') {
-    return `<path d="M34 44c4-18 56-18 60 2v40c-6-8-14-6-18 2-8-12-28-12-36 0-4-8-10-8-16-2z" fill="${hair}"/>`;
+    return `<path d="M30 48c6-22 62-22 68 4v46c-8-10-16-8-22 2-10-14-30-14-40 0-6-10-14-10-20-2z" fill="${hair}"/><path d="M38 58c8 18 8 30 4 42" stroke="${hairDark}" stroke-width="3" fill="none"/>`;
   }
   if (look.feature === 'wave') {
-    return `<path d="M34 46c8-18 52-20 60 0-10-6-18 2-28-2-10 6-20-2-32 2z" fill="${hair}"/>`;
+    return `<path d="M32 50c10-22 56-24 66 0-12-8-20 2-32-2-12 8-22-2-34 2z" fill="${hair}"/><path d="M40 42c8-6 16 2 24-2" stroke="${shade(hair, 40)}" stroke-width="2" fill="none"/>`;
   }
-  return `<path d="M38 44c6-14 46-14 52 0v6H38z" fill="${hair}"/>`;
+  return `<path d="M36 48c8-16 48-16 56 0v8H36z" fill="${hair}"/><path d="M42 42c10-6 28-6 40 2" stroke="${shade(hair, 36)}" stroke-width="2" fill="none"/>`;
 }
 
 function alienBits(look: Look): string {
@@ -185,13 +202,24 @@ function animalBits(look: Look): string {
 export function avatarSvg(id: string | null | undefined): string {
   const avatar = avatarById(id);
   const look = LOOKS[avatar.id] ?? LOOKS[DEFAULT_AVATAR];
-  const face =
-    look.kind === 'robot'
-      ? `<rect x="34" y="34" width="60" height="52" rx="14" fill="${look.skin}"/><rect x="42" y="50" width="44" height="14" rx="7" fill="#102018"/><circle cx="54" cy="57" r="4" fill="${look.accent}"/><circle cx="74" cy="57" r="4" fill="${look.accent}"/><rect x="60" y="18" width="8" height="16" rx="3" fill="${look.cloth}"/><circle cx="64" cy="16" r="4" fill="${look.accent}"/>`
-      : look.kind === 'animal'
-        ? `<ellipse cx="64" cy="64" rx="30" ry="28" fill="${look.skin}"/>${animalBits(look)}`
-        : look.kind === 'alien'
-          ? `<ellipse cx="64" cy="62" rx="28" ry="32" fill="${look.skin}"/>${alienBits(look)}`
-          : `${humanBits(look)}<ellipse cx="64" cy="62" rx="24" ry="26" fill="${look.skin}"/><circle cx="54" cy="60" r="3" fill="#1a120c"/><circle cx="74" cy="60" r="3" fill="#1a120c"/><path d="M56 74c6 6 12 6 18 0" stroke="#8a4a32" stroke-width="2" fill="none"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="100%" height="100%" role="img" aria-label="${avatar.name}"><circle cx="64" cy="64" r="62" fill="${look.bg}"/><path d="M28 118c8-22 64-22 72 0" fill="${look.cloth}"/>${face}</svg>`;
+  const skinLite = shade(look.skin, 28);
+  const skinDark = shade(look.skin, -32);
+  const clothLite = shade(look.cloth, 24);
+  const defs = `<defs>
+    <radialGradient id="bg-${avatar.id}" cx="35%" cy="28%" r="75%"><stop offset="0%" stop-color="${shade(look.bg, 36)}"/><stop offset="100%" stop-color="${look.bg}"/></radialGradient>
+    <radialGradient id="skin-${avatar.id}" cx="38%" cy="32%" r="70%"><stop offset="0%" stop-color="${skinLite}"/><stop offset="70%" stop-color="${look.skin}"/><stop offset="100%" stop-color="${skinDark}"/></radialGradient>
+    <linearGradient id="cloth-${avatar.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${clothLite}"/><stop offset="100%" stop-color="${look.cloth}"/></linearGradient>
+  </defs>`;
+  const outfit = `<path d="M24 122c10-26 70-26 80 0" fill="url(#cloth-${avatar.id})"/><path d="M46 96c6 8 30 8 36 0v10c-8 6-28 6-36 0z" fill="${look.accent}" opacity="0.85"/>`;
+  let face = '';
+  if (look.kind === 'robot') {
+    face = `<rect x="32" y="32" width="64" height="56" rx="16" fill="url(#skin-${avatar.id})" stroke="${shade(look.skin, -40)}" stroke-width="2"/><rect x="40" y="48" width="48" height="16" rx="8" fill="#0d1714"/><circle cx="54" cy="56" r="5" fill="${look.accent}"/><circle cx="74" cy="56" r="5" fill="${look.accent}"/><circle cx="52.5" cy="54.5" r="1.6" fill="#fff"/><circle cx="72.5" cy="54.5" r="1.6" fill="#fff"/><rect x="58" y="16" width="12" height="18" rx="4" fill="${look.cloth}"/><circle cx="64" cy="14" r="5" fill="${look.accent}"/><rect x="48" y="72" width="32" height="6" rx="3" fill="${shade(look.skin, -20)}"/>`;
+  } else if (look.kind === 'animal') {
+    face = `<ellipse cx="64" cy="66" rx="32" ry="30" fill="url(#skin-${avatar.id})"/><ellipse cx="50" cy="78" rx="10" ry="7" fill="${skinDark}" opacity="0.25"/>${animalBits(look)}<ellipse cx="64" cy="76" rx="8" ry="5" fill="${look.accent}" opacity="0.9"/>`;
+  } else if (look.kind === 'alien') {
+    face = `<ellipse cx="64" cy="62" rx="30" ry="34" fill="url(#skin-${avatar.id})"/>${alienBits(look)}${look.feature === 'three' || look.feature === 'wide' || look.feature === 'glow' ? '' : eyes(52, 76, 58, look.feature === 'void' ? look.accent : '#1a2430', look.feature === 'spots' || look.feature === 'antenna')}<path d="M54 78c6 5 14 5 20 0" stroke="${skinDark}" stroke-width="2" fill="none"/>`;
+  } else {
+    face = `${humanBits(look)}<ellipse cx="64" cy="64" rx="25" ry="28" fill="url(#skin-${avatar.id})"/><ellipse cx="48" cy="70" rx="5" ry="3" fill="#e08a7a" opacity="0.35"/><ellipse cx="80" cy="70" rx="5" ry="3" fill="#e08a7a" opacity="0.35"/>${eyes(54, 74, 60, '#3a2a22')}<path d="M56 76c5 6 11 6 16 0" stroke="#8a4a32" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M50 52c4-2 8-2 10 0M68 52c4-2 8-2 10 0" stroke="${shade(look.hair ?? '#1a120c', -10)}" stroke-width="1.6" fill="none"/>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="100%" height="100%" role="img" aria-label="${avatar.name}">${defs}<circle cx="64" cy="64" r="62" fill="url(#bg-${avatar.id})"/>${outfit}${face}<ellipse cx="46" cy="40" rx="10" ry="6" fill="#fff" opacity="0.12"/></svg>`;
 }

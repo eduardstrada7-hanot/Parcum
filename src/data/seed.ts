@@ -39,7 +39,7 @@ export function seededActivities(parks: Park[] = catalogParks(), now = Date.now(
       const category = CATEGORIES[(hashString(`${park.id}:${i}`) + i) % CATEGORIES.length];
       const titles = TITLES[category];
       const title = titles[hashString(`${park.slug}:${i}:t`) % titles.length];
-      const start = now + ((i - 1) * 45 + (hashString(park.id) % 20)) * 60_000;
+      const start = now - 20 * 60_000 + i * 35 * 60_000;
       const privateEvent = i === count - 1 && hashString(park.id) % 3 === 0;
       activities.push({
         id: `${park.id}-act-${i}`,

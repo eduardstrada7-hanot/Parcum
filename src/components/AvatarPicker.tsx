@@ -3,10 +3,10 @@ import { avatarsIn, type AvatarCategory } from '../../shared/avatars.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 
 const TABS: Array<{ id: AvatarCategory; label: string }> = [
-  { id: 'human', label: '7 Human' },
-  { id: 'alien', label: '7 Alien' },
+  { id: 'human', label: 'Humans' },
+  { id: 'alien', label: 'Aliens' },
   { id: 'robot', label: 'Robot' },
-  { id: 'animal', label: '20 Animals' },
+  { id: 'animal', label: 'Animals' },
 ];
 
 export function AvatarPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
@@ -29,7 +29,7 @@ export function AvatarPicker({ value, onChange }: { value: string; onChange: (id
             onClick={() => onChange(avatar.id)}
             title={avatar.name}
           >
-            <AvatarPortrait id={avatar.id} size={52} />
+            <AvatarPortrait id={avatar.id} size={68} />
             <span className="mt-1 block text-[10px] text-[var(--muted)]">{avatar.name}</span>
           </button>
         ))}

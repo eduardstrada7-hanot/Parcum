@@ -5,6 +5,7 @@ export type GeometryKind = 'boundary' | 'path' | 'water' | 'green' | 'tree' | 'a
 export interface ParkGeometryFeature {
   kind: GeometryKind;
   name?: string;
+  detail?: string;
   geometry:
     | { type: 'Point'; coordinates: [number, number] }
     | { type: 'LineString'; coordinates: [number, number][] }
@@ -14,8 +15,11 @@ export interface ParkGeometryFeature {
 export interface ParkGeometry {
   slug: string;
   source: 'overpass' | 'cache' | 'fallback';
+  version?: number;
   features: ParkGeometryFeature[];
 }
+
+export const GEOMETRY_VERSION = 2;
 
 interface OverpassGeomElement {
   type: string;
@@ -27,7 +31,7 @@ interface OverpassGeomElement {
 
 function kindFor(tags: Record<string, string> | undefined): GeometryKind | null {
   if (!tags) return null;
-  if (tags.leisure === 'park' || tags.leisure === 'garden' || tags.boundary === 'national_park') return 'boundary';
+  if (tags.leisure === 'park' || tags.boundary === 'national_park') return 'boundary';
   if (['footway', 'path', 'pedestrian', 'cycleway', 'steps'].includes(tags.highway ?? '')) return 'path';
   if (tags.natural === 'water' || tags.waterway || tags.amenity === 'fountain') return 'water';
   if (
@@ -41,11 +45,41 @@ function kindFor(tags: Record<string, string> | undefined): GeometryKind | null 
   ) {
     return 'green';
   }
-  if (tags.natural === 'tree') return 'tree';
-  if (tags.amenity === 'bench' || tags.historic === 'monument' || tags.historic === 'memorial' || tags.building === 'pavilion' || tags.building === 'roof') {
-    return 'amenity';
+  if (tags.natural === 'tree' || tags.natural === 'tree_row') return 'tree';
+  if (
+    tags.amenity === 'bench' ||
+    tags.amenity === 'fountain' ||
+    tags.highway === 'street_lamp' ||
+    tags.historic === 'monument' ||
+    tags.historic === 'memorial' ||
+    tags.historic === 'artwork' ||
+    tags.tourism === 'artwork' ||
+    tags.building === 'pavilion' ||
+    tags.building === 'gazebo' ||
+    tags.building === 'roof' ||
+    tags.bridge === 'yes' ||
+    tags.leisure === 'garden' ||
+    tags.leisure === 'pitch' ||
+    tags.leisure === 'playground'
+  ) {
+    return tags.amenity === 'fountain' ? 'water' : tags.leisure === 'garden' || tags.leisure === 'pitch' || tags.leisure === 'playground' ? 'green' : 'amenity';
   }
   return null;
+}
+
+function detailFor(tags: Record<string, string> | undefined): string | undefined {
+  if (!tags) return undefined;
+  if (tags.amenity === 'fountain') return 'fountain';
+  if (tags.amenity === 'bench') return 'bench';
+  if (tags.highway === 'street_lamp') return 'lamp';
+  if (tags.historic === 'monument' || tags.historic === 'memorial' || tags.historic === 'artwork' || tags.tourism === 'artwork') return 'statue';
+  if (tags.building === 'pavilion' || tags.building === 'gazebo') return 'pavilion';
+  if (tags.bridge === 'yes') return 'bridge';
+  if (tags.leisure === 'garden') return 'garden';
+  if (tags.leisure === 'pitch') return 'pitch';
+  if (tags.leisure === 'playground') return 'playground';
+  if (tags.natural === 'tree') return tags.leaf_type === 'needleleaved' ? 'evergreen' : tags.genus === 'Acer' ? 'maple' : 'oak';
+  return undefined;
 }
 
 function lineFrom(geometry: Array<{ lat: number; lon: number }> | undefined): [number, number][] {
@@ -63,6 +97,7 @@ export function geometryFromOverpass(slug: string, elements: OverpassGeomElement
       features.push({
         kind: kind === 'boundary' ? 'amenity' : kind,
         name: element.tags?.name,
+        detail: detailFor(element.tags),
         geometry: { type: 'Point', coordinates: [element.lon, element.lat] },
       });
       continue;
@@ -71,12 +106,12 @@ export function geometryFromOverpass(slug: string, elements: OverpassGeomElement
     if (line.length < 2) continue;
     const closed = line.length >= 4 && line[0][0] === line[line.length - 1][0] && line[0][1] === line[line.length - 1][1];
     if (closed && (kind === 'boundary' || kind === 'water' || kind === 'green')) {
-      features.push({ kind, name: element.tags?.name, geometry: { type: 'Polygon', coordinates: [line] } });
+      features.push({ kind, name: element.tags?.name, detail: detailFor(element.tags), geometry: { type: 'Polygon', coordinates: [line] } });
     } else {
-      features.push({ kind: kind === 'boundary' ? 'path' : kind, name: element.tags?.name, geometry: { type: 'LineString', coordinates: line } });
+      features.push({ kind: kind === 'boundary' ? 'path' : kind, name: element.tags?.name, detail: detailFor(element.tags), geometry: { type: 'LineString', coordinates: line } });
     }
   }
-  return { slug, source: 'overpass', features };
+  return { slug, source: 'overpass', version: GEOMETRY_VERSION, features };
 }
 
 export function fallbackParkGeometry(park: Park): ParkGeometry {
@@ -91,6 +126,7 @@ export function fallbackParkGeometry(park: Park): ParkGeometry {
   return {
     slug: park.slug,
     source: 'fallback',
+    version: GEOMETRY_VERSION,
     features: [
       { kind: 'boundary', name: park.name, geometry: { type: 'Polygon', coordinates: [ring] } },
       {
@@ -113,7 +149,10 @@ export function fallbackParkGeometry(park: Park): ParkGeometry {
           ],
         },
       },
-      { kind: 'water', name: 'Fountain', geometry: { type: 'Point', coordinates: [park.lng, park.lat] } },
+      { kind: 'water', name: 'Fountain', detail: 'fountain', geometry: { type: 'Point', coordinates: [park.lng, park.lat] } },
+      { kind: 'tree', detail: 'oak', geometry: { type: 'Point', coordinates: [park.lng - (park.bounds.east - park.bounds.west) * 0.2, park.lat + (park.bounds.north - park.bounds.south) * 0.15] } },
+      { kind: 'tree', detail: 'maple', geometry: { type: 'Point', coordinates: [park.lng + (park.bounds.east - park.bounds.west) * 0.18, park.lat - (park.bounds.north - park.bounds.south) * 0.12] } },
+      { kind: 'amenity', name: 'Lawn Bench', detail: 'bench', geometry: { type: 'Point', coordinates: [park.lng + (park.bounds.east - park.bounds.west) * 0.12, park.lat + (park.bounds.north - park.bounds.south) * 0.1] } },
     ],
   };
 }
@@ -135,8 +174,12 @@ export function overpassGeometryQuery(bounds: GeoBounds): string {
   way["landuse"~"grass|meadow|forest"](${bbox});
   node["natural"="tree"](${bbox});
   node["amenity"="bench"](${bbox});
-  node["historic"~"monument|memorial"](${bbox});
-  way["building"~"pavilion|roof"](${bbox});
+  node["highway"="street_lamp"](${bbox});
+  node["historic"~"monument|memorial|artwork"](${bbox});
+  node["tourism"="artwork"](${bbox});
+  way["building"~"pavilion|gazebo|roof"](${bbox});
+  way["bridge"="yes"](${bbox});
+  way["leisure"="garden"](${bbox});
 );
 out geom;`;
 }
@@ -146,7 +189,7 @@ export function geometryToGeoJson(geometry: ParkGeometry) {
     type: 'FeatureCollection' as const,
     features: geometry.features.map((feature) => ({
       type: 'Feature' as const,
-      properties: { kind: feature.kind, name: feature.name ?? '' },
+      properties: { kind: feature.kind, name: feature.name ?? '', detail: feature.detail ?? '' },
       geometry: feature.geometry,
     })),
   };

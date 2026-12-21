@@ -142,17 +142,47 @@ button { cursor: pointer; }
 
 .park-avatar {
   position: relative;
-  width: 28px;
-  height: 28px;
+  width: 54px;
+  height: 68px;
   z-index: 4;
+}
+
+.park-avatar-shadow {
+  position: absolute;
+  left: 10px;
+  bottom: 14px;
+  width: 34px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(8, 20, 12, 0.38);
+  filter: blur(1px);
 }
 
 .park-avatar-body {
   position: absolute;
-  inset: 6px;
+  left: 5px;
+  bottom: 16px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
-  background: #f3d48a;
-  box-shadow: 0 0 14px rgba(243, 212, 138, 0.8);
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.28);
+  transform: rotate(var(--tilt, 0deg));
+  animation: park-breathe 2.4s ease-in-out infinite;
+}
+
+.park-avatar-name {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(8, 22, 16, 0.88);
+  color: #f6f0e4;
+  padding: 0.05rem 0.4rem;
+  font-size: 10px;
 }
 
 .park-avatar-cone {
@@ -188,11 +218,153 @@ button { cursor: pointer; }
 }
 
 .park-avatar.walking .park-avatar-body {
-  animation: park-step 0.7s ease-in-out infinite;
+  animation: park-step 0.45s ease-in-out infinite;
+}
+
+@keyframes park-breathe {
+  50% { transform: translateY(-1px) rotate(var(--tilt, 0deg)) scale(1.03); }
 }
 
 @keyframes park-step {
-  50% { transform: translateY(-2px); }
+  50% { transform: translateY(-4px) rotate(var(--tilt, 0deg)); }
+}
+
+.park-marker {
+  width: 28px;
+  height: 36px;
+  pointer-events: none;
+}
+
+.park-tree {
+  display: block;
+  width: 28px;
+  height: 36px;
+  border-radius: 50% 50% 42% 42%;
+  background: radial-gradient(circle at 35% 30%, #8fd48a, var(--canopy, #2f7a3a) 62%, #163820);
+  box-shadow: 0 10px 8px rgba(8, 24, 12, 0.28);
+  animation: tree-sway 3.6s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+
+.park-tree-evergreen { border-radius: 40% 40% 20% 20%; height: 40px; }
+.park-tree-maple { filter: saturate(1.15); }
+
+@keyframes tree-sway {
+  50% { transform: rotate(2deg) translateY(-1px); }
+}
+
+.park-bench {
+  display: block;
+  width: 22px;
+  height: 8px;
+  margin-top: 18px;
+  border-radius: 2px;
+  background: linear-gradient(#8a5a32, #5c3a1e);
+  box-shadow: 0 3px 0 #3a2414;
+}
+
+.park-statue {
+  display: block;
+  position: relative;
+  width: 16px;
+  height: 28px;
+  margin: 4px auto 0;
+}
+.park-statue i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: #c8b48a;
+}
+.park-statue b {
+  display: block;
+  width: 14px;
+  height: 16px;
+  margin: 1px auto 0;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(#d7c49a, #8d7348);
+}
+
+.park-lamp {
+  display: block;
+  width: 4px;
+  height: 26px;
+  margin: 6px auto 0;
+  background: #3a3428;
+}
+.park-lamp i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin-left: -3px;
+  border-radius: 999px;
+  background: #f3d48a;
+  box-shadow: 0 0 10px rgba(243, 212, 138, 0.9);
+}
+
+.park-fountain {
+  display: block;
+  position: relative;
+  width: 42px;
+  height: 42px;
+}
+.park-fountain i {
+  position: absolute;
+  inset: 4px;
+  border: 2px solid rgba(190, 240, 255, 0.9);
+  border-radius: 999px;
+  animation: fountain-ripple 1.6s ease-out infinite;
+}
+.park-fountain i + i { animation-delay: 0.8s; }
+
+@keyframes fountain-ripple {
+  from { transform: scale(0.4); opacity: 0.9; }
+  to { transform: scale(1.25); opacity: 0; }
+}
+
+.park-pavilion {
+  display: block;
+  width: 22px;
+  height: 16px;
+  margin-top: 12px;
+  background: #d8c48a;
+  clip-path: polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%);
+}
+
+.park-flower {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 12px auto 0;
+  border-radius: 999px;
+  background: radial-gradient(circle, #f2a0c0, #c45a78);
+}
+
+.park-atmosphere {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(600px 280px at 20% 0%, rgba(255, 214, 140, 0.16), transparent 60%),
+    radial-gradient(500px 240px at 80% 100%, rgba(80, 140, 90, 0.12), transparent 55%);
+  mix-blend-mode: screen;
+}
+
+.park-atmosphere::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 236, 180, 0.35) 1px, transparent 1px);
+  background-size: 80px 90px;
+  animation: leaf-drift 12s linear infinite;
+  opacity: 0.35;
+}
+
+@keyframes leaf-drift {
+  from { transform: translateY(-12px); }
+  to { transform: translateY(18px); }
 }
 
 .avatar-portrait {

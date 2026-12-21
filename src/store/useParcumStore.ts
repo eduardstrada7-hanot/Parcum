@@ -10,6 +10,9 @@ import type { NearbyPark } from '../../shared/nearby.ts';
 import { resolveStateQuery, shouldIgnoreLaunchLocation, stateByCode } from '../../shared/states.ts';
 import { citiesForParks, parksInCity } from '../../shared/cities.ts';
 import { DEFAULT_AVATAR } from '../../shared/avatars.ts';
+import { normalizeGuestMemory } from '../../shared/guestMemory.ts';
+import { canJoinActivity, isActivityLive } from '../../shared/schedule.ts';
+import { withParkLandmarks } from '../../shared/landmarks.ts';
 import type {
   Activity,
   ActivityCategory,
@@ -141,6 +144,10 @@ interface ParcumState {
   markNotificationsRead: (id?: string) => Promise<void>;
   toggleFavoritePark: (parkId: string) => Promise<void>;
   openNotification: (note: AppNotification) => void;
+  pendingArrival: { kind: 'activity' | 'arcade'; id?: string } | null;
+  approachActivity: (id: string) => void;
+  approachArcade: () => void;
+  liveActivities: () => Activity[];
 }
 
 const defaultProfile: Profile = {
@@ -191,7 +198,11 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   query: '',
   category: 'All',
   liveOnly: false,
-  profile: { ...defaultProfile, ...loadJson('profile', defaultProfile) },
+  profile: (() => {
+    const saved = { ...defaultProfile, ...loadJson('profile', defaultProfile) };
+    const guest = normalizeGuestMemory(loadJson('guestIdentity', null));
+    return guest ? { ...saved, name: guest.name, avatarId: guest.avatarId } : saved;
+  })(),
   activities: loadJson('activities', seededActivities()),
   explorers: seededExplorers(),
   chat: loadJson('chat', seededChat()),
@@ -232,6 +243,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   previewParkSlug: null,
   notifications: [],
   unreadNotifications: 0,
+  pendingArrival: null,
 
   boot: async () => {
     if (booted) return;
@@ -242,7 +254,8 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     const existingActivities = get().activities;
     const known = new Set(existingActivities.map((activity) => activity.parkId));
     const missing = parks.filter((park) => !known.has(park.id));
-    const activities = missing.length ? [...existingActivities, ...seededActivities(missing)] : existingActivities;
+    const revived = existingActivities.some((activity) => isActivityLive(activity)) ? existingActivities : seededActivities(parks);
+    const activities = missing.length ? [...revived, ...seededActivities(missing)] : revived;
     const explorerIds = new Set(get().explorers.map((explorer) => explorer.parkId));
     const missingExplorers = parks.filter((park) => !explorerIds.has(park.id));
     saveJson('activities', activities);
@@ -267,7 +280,13 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     if (live) {
       try {
         const me = await backend.me();
-        if (me.user) get().applyUser(me.user);
+        if (me.user) {
+          get().applyUser(me.user);
+          const guest = normalizeGuestMemory(loadJson('guestIdentity', null));
+          if (me.user.guest && guest && (guest.name !== me.user.displayName || guest.avatarId !== me.user.avatarId)) {
+            get().updateProfile({ name: guest.name, avatarId: guest.avatarId });
+          }
+        }
         await get().refreshLiveData();
         await get().refreshSocial();
         await get().refreshNotifications();
@@ -426,6 +445,33 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   },
   selectActivity: (selectedActivityId) => set({ selectedActivityId, panel: selectedActivityId ? 'activity' : 'none' }),
 
+  liveActivities: () => get().activities.filter((activity) => isActivityLive(activity)),
+
+  approachActivity: (id) => {
+    const activity = get().activities.find((item) => item.id === id);
+    if (!activity) return;
+    if (!isActivityLive(activity)) {
+      set({ toast: 'That activity is not live on the park map right now.' });
+      return;
+    }
+    const dist = Math.hypot(activity.x - get().player.x, activity.y - get().player.y);
+    if (dist <= 16) {
+      get().selectActivity(id);
+      return;
+    }
+    set({ pendingArrival: { kind: 'activity', id }, target: { x: activity.x, y: activity.y }, walkMode: 'sim', panel: 'none' });
+  },
+
+  approachArcade: () => {
+    const arcade = { x: WORLD_WIDTH / 2 + 70, y: WORLD_HEIGHT / 2 - 40 };
+    const dist = Math.hypot(arcade.x - get().player.x, arcade.y - get().player.y);
+    if (dist <= 16) {
+      set({ panel: 'arcade', pendingArrival: null });
+      return;
+    }
+    set({ pendingArrival: { kind: 'arcade' }, target: arcade, walkMode: 'sim', panel: 'none' });
+  },
+
   applyUser: (user: AuthUser) => {
     const profile: Profile = {
       ...get().profile,
@@ -444,6 +490,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       privacyShield: user.privacyShield,
     };
     saveJson('profile', profile);
+    if (user.guest) saveJson('guestIdentity', { name: profile.name, avatarId: profile.avatarId });
     const previousId = get().authUser?.id;
     set({ authUser: user, profile, authError: null });
     if (get().backendLive && previousId !== user.id) connectRealtime();
@@ -785,7 +832,8 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     const park = parkBySlug(slug) ?? get().parks.find((item) => item.slug === slug);
     try {
       const geometry = (await backend.geometry(slug, park?.bounds)) as unknown as ParkGeometry;
-      set((state) => ({ parkGeometry: { ...state.parkGeometry, [park?.id ?? slug]: geometry } }));
+      const rich = park ? withParkLandmarks(park, geometry) : geometry;
+      set((state) => ({ parkGeometry: { ...state.parkGeometry, [park?.id ?? slug]: rich } }));
     } catch {
       // fallback drawing still works from park bounds
     }
@@ -861,6 +909,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   updateProfile: (patch) => {
     const profile = { ...get().profile, ...patch, guest: get().authUser?.guest ?? false };
     saveJson('profile', profile);
+    if (profile.guest || get().authUser?.guest || !get().authUser) {
+      saveJson('guestIdentity', { name: profile.name, avatarId: profile.avatarId });
+    }
     set({ profile });
     if (get().backendLive && get().authUser) {
       void backend.updateProfile({
@@ -905,6 +956,11 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         set({ toast: 'Private activity — invite code required.' });
         return false;
       }
+    }
+    const join = canJoinActivity(activity, get().authUser?.id ?? get().profile.id);
+    if (!join.ok) {
+      set({ toast: join.reason ?? 'You cannot join this activity.' });
+      return false;
     }
     if (get().backendLive) {
       try {
@@ -1103,6 +1159,19 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
           y: Math.min(WORLD_HEIGHT - 20, Math.max(20, state.player.y + (dy / mag) * speed)),
         };
         set({ player, heading: (Math.atan2(dx, -dy) * 180) / Math.PI });
+      }
+      const pending = get().pendingArrival;
+      if (pending) {
+        const goal = pending.kind === 'arcade'
+          ? { x: WORLD_WIDTH / 2 + 70, y: WORLD_HEIGHT / 2 - 40 }
+          : get().activities.find((activity) => activity.id === pending.id);
+        if (goal && Math.hypot(goal.x - get().player.x, goal.y - get().player.y) <= 16) {
+          if (pending.kind === 'arcade') set({ pendingArrival: null, target: null, panel: 'arcade' });
+          else if (pending.id) {
+            set({ pendingArrival: null, target: null });
+            get().selectActivity(pending.id);
+          }
+        }
       }
     }
 
