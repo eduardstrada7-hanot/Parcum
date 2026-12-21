@@ -630,7 +630,6 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     set({
       selectedCity: option.city,
       previewParkSlug: null,
-      nearbyParks: parks.map((park) => ({ ...park, meters: 'meters' in park ? Number(park.meters) : 0, distanceLabel: 'distanceLabel' in park ? String(park.distanceLabel) : park.city })),
       locationLocked: true,
       questLabel: `${option.city}, ${option.state}`,
       cameraTarget: { lat: option.lat, lng: option.lng, zoom: 12, nonce: Date.now() },
