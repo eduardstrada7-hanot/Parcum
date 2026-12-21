@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
+import { parseJsonList } from '../shared/interests';
 import { query } from './db';
 
 export interface SessionUser {
@@ -10,7 +11,16 @@ export interface SessionUser {
   archetype: string;
   bio: string;
   avatarHue: number;
+  avatarId: string;
   xp: number;
+  chips: number;
+  interests: string[];
+  favoriteParks: string[];
+  notifyInterests: boolean;
+  notifyFavorites: boolean;
+  notifyInterestScope: 'all' | 'selected';
+  arcadeWins: number;
+  arcadePlays: number;
   guest: boolean;
   privacyShield: boolean;
   badges: string[];
@@ -80,11 +90,22 @@ export async function userFromRequest(req: Request): Promise<SessionUser | null>
     archetype: string;
     bio: string;
     avatar_hue: number;
+    avatar_id: string | null;
     xp: number;
+    chips: number | null;
+    interests: string | null;
+    favorite_parks: string | null;
+    notify_interests: number | null;
+    notify_favorites: number | null;
+    notify_interest_scope: string | null;
+    arcade_wins: number | null;
+    arcade_plays: number | null;
     is_guest: number;
     privacy_shield: number;
   }>(
-    `SELECT u.id, u.username, u.email, u.display_name, u.archetype, u.bio, u.avatar_hue, u.xp, u.is_guest, u.privacy_shield
+    `SELECT u.id, u.username, u.email, u.display_name, u.archetype, u.bio, u.avatar_hue, u.avatar_id, u.xp, u.chips,
+            u.interests, u.favorite_parks, u.notify_interests, u.notify_favorites, u.notify_interest_scope,
+            u.arcade_wins, u.arcade_plays, u.is_guest, u.privacy_shield
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.expires_at > $2`,
     [token, Date.now()],
@@ -100,7 +121,16 @@ export async function userFromRequest(req: Request): Promise<SessionUser | null>
     archetype: row.archetype,
     bio: row.bio,
     avatarHue: Number(row.avatar_hue),
+    avatarId: row.avatar_id || 'human-trail',
     xp: Number(row.xp),
+    chips: Number(row.chips ?? 500),
+    interests: parseJsonList(row.interests),
+    favoriteParks: parseJsonList(row.favorite_parks),
+    notifyInterests: Number(row.notify_interests ?? 1) === 1,
+    notifyFavorites: Number(row.notify_favorites ?? 1) === 1,
+    notifyInterestScope: row.notify_interest_scope === 'all' ? 'all' : 'selected',
+    arcadeWins: Number(row.arcade_wins ?? 0),
+    arcadePlays: Number(row.arcade_plays ?? 0),
     guest: Number(row.is_guest) === 1,
     privacyShield: Number(row.privacy_shield) === 1,
     badges: badges.map((badge) => badge.badge_id),

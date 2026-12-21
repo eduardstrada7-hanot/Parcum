@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { geometryToGeoJson, type ParkGeometry } from '../../shared/geometry.ts';
 import { gpsToWorld, worldToGps } from '../../shared/geo.ts';
+import { avatarSvg } from '../../shared/avatars.ts';
 import { parkById } from '../../shared/parks.ts';
 import { basemapStyle } from '../lib/basemap.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
@@ -21,6 +22,10 @@ export function ParkWorld() {
   const livePeople = useParcumStore((s) => s.livePeople);
   const walkTo = useParcumStore((s) => s.walkTo);
   const selectActivity = useParcumStore((s) => s.selectActivity);
+  const setPanel = useParcumStore((s) => s.setPanel);
+  const avatarId = useParcumStore((s) => s.profile.avatarId);
+  const toggleFavoritePark = useParcumStore((s) => s.toggleFavoritePark);
+  const favoriteParks = useParcumStore((s) => s.profile.favoriteParks);
   const [satellite, setSatellite] = useState(false);
   const park = parkId ? parkById(parkId) ?? useParcumStore.getState().parks.find((item) => item.id === parkId) : null;
 
@@ -57,7 +62,7 @@ export function ParkWorld() {
     });
     const avatar = document.createElement('div');
     avatar.className = 'park-avatar';
-    avatar.innerHTML = '<span class="park-avatar-cone"></span><span class="park-avatar-body"></span>';
+    avatar.innerHTML = `<span class="park-avatar-cone"></span><span class="park-avatar-body">${avatarSvg(useParcumStore.getState().profile.avatarId)}</span>`;
     avatarRef.current = new maplibregl.Marker({ element: avatar, anchor: 'center' })
       .setLngLat([park.lng, park.lat])
       .addTo(map);
@@ -123,7 +128,9 @@ export function ParkWorld() {
     const cone = avatarRef.current.getElement().querySelector('.park-avatar-cone') as HTMLElement | null;
     if (cone) cone.style.transform = `rotate(${heading}deg)`;
     avatarRef.current.getElement().classList.toggle('walking', walkMode === 'gps' || walkMode === 'sim');
-  }, [player, park, heading, walkMode]);
+    const body = avatarRef.current.getElement().querySelector('.park-avatar-body');
+    if (body) body.innerHTML = avatarSvg(avatarId);
+  }, [player, park, heading, walkMode, avatarId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -132,6 +139,23 @@ export function ParkWorld() {
     map.easeTo({ center: [gps.lng, gps.lat], duration: 500 });
   }, [recenterNonce, park]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !park) return;
+    const el = document.createElement('button');
+    el.className = 'arcade-beacon';
+    el.setAttribute('aria-label', 'Arcade Pavilion');
+    el.textContent = 'Arcade';
+    el.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setPanel('arcade');
+    });
+    const marker = new maplibregl.Marker({ element: el }).setLngLat([park.lng + 0.00035, park.lat + 0.0002]).addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [park, satellite, setPanel]);
+
   return (
     <div className="relative h-full w-full">
       <div ref={mountRef} className="h-full w-full" />
@@ -139,6 +163,12 @@ export function ParkWorld() {
         <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => setSatellite((value) => !value)}>
           {satellite ? 'ARPG Real-Map' : 'Satellite Overlay'}
         </button>
+        <button className="gold-btn !px-3 !py-1 text-xs" onClick={() => setPanel('arcade')}>Arcade</button>
+        {park && (
+          <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => void toggleFavoritePark(park.id)}>
+            {favoriteParks.includes(park.id) ? '♥ Favorite Park' : '♡ Favorite Park'}
+          </button>
+        )}
       </div>
     </div>
   );

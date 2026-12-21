@@ -105,7 +105,11 @@ export interface Profile {
   archetype: Archetype;
   bio: string;
   avatarHue: number;
+  avatarId: string;
   xp: number;
+  chips: number;
+  interests: string[];
+  favoriteParks: string[];
   badges: string[];
   history: { activityId: string; parkId: string; title: string; at: number }[];
   guest: boolean;

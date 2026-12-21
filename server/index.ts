@@ -36,6 +36,10 @@ import { exchangeGoogleCode, googleConfigured, googleSetupMessage, usernameFromG
 import { fetchOsmMap, geometryFromOsmXml, parksFromOsmXml } from './osm';
 import { queryOverpass } from './overpass';
 import { sponsorFinalizedTransaction } from './sponsor';
+import { actArcadePoker, arcadeStatus, playArcadeRoulette, playArcadeSlots, refillArcade, startArcadePoker } from './arcade';
+import { listNotifications, markNotificationsRead, notifyMatchingUsers } from './notify';
+import { AVATARS, avatarById } from '../shared/avatars';
+import { normalizeInterests } from '../shared/interests';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -677,16 +681,61 @@ app.patch('/api/profile', async (req, res) => {
   const bio = String(req.body?.bio ?? user.bio);
   const archetype = String(req.body?.archetype ?? user.archetype);
   const avatarHue = Number(req.body?.avatarHue ?? user.avatarHue);
+  const avatarId = avatarById(String(req.body?.avatarId ?? user.avatarId)).id;
   const privacyShield = req.body?.privacyShield === undefined ? user.privacyShield : Boolean(req.body.privacyShield);
-  await query('UPDATE users SET display_name = $1, bio = $2, archetype = $3, avatar_hue = $4, privacy_shield = $5 WHERE id = $6', [
-    displayName,
-    bio,
-    archetype,
-    avatarHue,
-    privacyShield ? 1 : 0,
-    user.id,
-  ]);
+  const interests = req.body?.interests === undefined ? user.interests : normalizeInterests(req.body.interests);
+  const favoriteParks = req.body?.favoriteParks === undefined ? user.favoriteParks : (Array.isArray(req.body.favoriteParks) ? req.body.favoriteParks.map((item: unknown) => String(item)).slice(0, 40) : user.favoriteParks);
+  const notifyInterests = req.body?.notifyInterests === undefined ? user.notifyInterests : Boolean(req.body.notifyInterests);
+  const notifyFavorites = req.body?.notifyFavorites === undefined ? user.notifyFavorites : Boolean(req.body.notifyFavorites);
+  const notifyInterestScope = req.body?.notifyInterestScope === 'all' ? 'all' : req.body?.notifyInterestScope === 'selected' ? 'selected' : user.notifyInterestScope;
+  let username = user.username;
+  if (!user.guest && typeof req.body?.username === 'string') {
+    const next = normalizeUsername(req.body.username);
+    if (next.length >= 3 && next !== user.username) {
+      const taken = await query('SELECT id FROM users WHERE username = $1 AND id <> $2', [next, user.id]);
+      if (taken.length) {
+        res.status(409).json({ error: 'That username is already taken.' });
+        return;
+      }
+      username = next;
+    }
+  }
+  await query(
+    `UPDATE users SET display_name = $1, bio = $2, archetype = $3, avatar_hue = $4, privacy_shield = $5, avatar_id = $6,
+     interests = $7, favorite_parks = $8, notify_interests = $9, notify_favorites = $10, notify_interest_scope = $11, username = $12
+     WHERE id = $13`,
+    [
+      displayName,
+      bio,
+      archetype,
+      avatarHue,
+      privacyShield ? 1 : 0,
+      avatarId,
+      JSON.stringify(interests),
+      JSON.stringify(favoriteParks),
+      notifyInterests ? 1 : 0,
+      notifyFavorites ? 1 : 0,
+      notifyInterestScope,
+      username,
+      user.id,
+    ],
+  );
   res.json({ user: await userFromRequest(req) });
+});
+
+app.post('/api/parks/favorite', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  const parkId = String(req.body?.parkId ?? '');
+  if (!parkId) {
+    res.status(400).json({ error: 'Choose a park to favorite.' });
+    return;
+  }
+  const favorite = req.body?.favorite !== false;
+  const next = favorite ? Array.from(new Set([...user.favoriteParks, parkId])) : user.favoriteParks.filter((id) => id !== parkId);
+  await query('UPDATE users SET favorite_parks = $1 WHERE id = $2', [JSON.stringify(next), user.id]);
+  res.json({ user: await userFromRequest(req), favoriteParks: next });
 });
 
 app.get('/api/profile/history', async (req, res) => {
@@ -792,6 +841,15 @@ app.post('/api/activities', async (req, res) => {
   const row = (await query<Record<string, unknown>>('SELECT * FROM activities WHERE id = $1', [id]))[0];
   const activity = mapActivity(row, [user.id]);
   broadcastActivity(activity);
+  const notes = await notifyMatchingUsers(
+    { id, parkId: park.id, parkSlug: park.slug, title: String(activity.title), category: String(activity.category), hostId: user.id, visibility },
+    park,
+  );
+  for (const note of notes) {
+    for (const client of sockets) {
+      if (client.userId === note.userId) send(client.socket, { type: 'notification', notification: note });
+    }
+  }
   res.json({ activity, unlocked: rewards.unlocked, user: await userFromRequest(req) });
 });
 
@@ -1118,6 +1176,96 @@ app.post('/api/chat', async (req, res) => {
   }
   broadcastChat(message);
   res.json({ message });
+});
+
+app.get('/api/avatars', (_req, res) => {
+  res.json({ avatars: AVATARS });
+});
+
+app.get('/api/notifications', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  const notifications = await listNotifications(user.id);
+  res.json({ notifications, unread: notifications.filter((note) => !note.read).length });
+});
+
+app.post('/api/notifications/read', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  await markNotificationsRead(user.id, typeof req.body?.id === 'string' ? req.body.id : undefined);
+  const notifications = await listNotifications(user.id);
+  res.json({ notifications, unread: notifications.filter((note) => !note.read).length });
+});
+
+app.get('/api/arcade', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  res.json(await arcadeStatus(user));
+});
+
+app.post('/api/arcade/refill', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  res.json(await refillArcade(user));
+});
+
+app.post('/api/arcade/slots', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'arcade', 40, 60_000)) {
+    res.status(429).json({ error: 'The arcade needs a short pause.' });
+    return;
+  }
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json(await playArcadeSlots(user, Number(req.body?.bet ?? 10)));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not spin.' });
+  }
+});
+
+app.post('/api/arcade/roulette', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'arcade', 40, 60_000)) {
+    res.status(429).json({ error: 'The arcade needs a short pause.' });
+    return;
+  }
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json(await playArcadeRoulette(user, Array.isArray(req.body?.bets) ? req.body.bets : []));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not spin the wheel.' });
+  }
+});
+
+app.post('/api/arcade/poker/start', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json(await startArcadePoker(user, Number(req.body?.seats ?? 2), Number(req.body?.buyIn ?? 80)));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not start the hand.' });
+  }
+});
+
+app.post('/api/arcade/poker/action', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  const action = String(req.body?.action ?? '');
+  if (!['fold', 'check', 'call', 'bet', 'raise'].includes(action)) {
+    res.status(400).json({ error: 'Choose fold, check, call, bet, or raise.' });
+    return;
+  }
+  try {
+    res.json(await actArcadePoker(user, action as 'fold' | 'check' | 'call' | 'bet' | 'raise', Number(req.body?.amount ?? 0)));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not play that action.' });
+  }
 });
 
 app.get('/api/explorers', (req, res) => {

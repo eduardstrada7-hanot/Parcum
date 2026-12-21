@@ -14,6 +14,9 @@ export const BADGES: BadgeDef[] = [
   { id: 'park-pioneer', name: 'Park Pioneer', description: 'Checked in to your first live park activity.', goal: 1, track: 'checkins' },
   { id: 'community-bard', name: 'Community Bard', description: 'Sent recognitions and kept a park chat singing.', goal: 1, track: 'kudos' },
   { id: 'verified-host', name: 'Verified Host', description: 'Hosted an activity that others can join.', goal: 1, track: 'hosted' },
+  { id: 'arcade-first-spin', name: 'Arcade First Spin', description: 'Played a virtual Park Arcade game.', goal: 1 },
+  { id: 'arcade-high-roller', name: 'Arcade High Roller', description: 'Won 5 Park Arcade rounds.', goal: 5 },
+  { id: 'arcade-poker-ace', name: 'Park Poker Ace', description: 'Won a Texas Hold\'em hand in the Park Arcade.', goal: 1 },
 ];
 
 export function badgeById(id: string): BadgeDef | undefined {

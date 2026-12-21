@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { parkById } from '../../shared/parks.ts';
 
 import { BADGES } from '../../shared/badges.ts';
+import { ACTIVITY_INTERESTS } from '../../shared/interests.ts';
 import { levelFromXp } from '../../shared/levels.ts';
 import { ACTIVITY_CATEGORIES, ARCHETYPES } from '../../shared/types.ts';
+import { AvatarPicker } from './AvatarPicker.tsx';
+import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { parkNativeUri, parkQrDataUrl, parkQrSvg, parkWebUrl, parseParkTarget } from '../lib/qr.ts';
 import { passkeySupported } from '../lib/midnight/identity.ts';
+import { backend } from '../lib/backend.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 
 function FriendsBlock() {
@@ -110,7 +114,9 @@ export function ChatPanel() {
       )}
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-auto pr-1">
         {messages.map((message) => (
-          <div key={message.id} className="rounded-2xl bg-white/4 p-2">
+          <div key={message.id} className="flex gap-2 rounded-2xl bg-white/4 p-2">
+            <AvatarPortrait id={message.authorId === useParcumStore.getState().authUser?.id ? useParcumStore.getState().profile.avatarId : 'human-meadow'} size={28} />
+            <div>
             <p className="text-xs text-[var(--gold)]">{message.authorName}</p>
             {message.kind === 'badge' && (
               <p className="display text-sm text-[var(--leaf)]">Recognition · {message.text}</p>
@@ -139,6 +145,7 @@ export function ChatPanel() {
               </div>
             )}
             {(message.kind === 'text' || message.kind === 'system') && <p className="text-sm">{message.text}</p>}
+            </div>
           </div>
         ))}
       </div>
@@ -180,6 +187,10 @@ export function ProfilePanel() {
   const signOut = useParcumStore((s) => s.signOut);
   const upgradeGuest = useParcumStore((s) => s.upgradeGuest);
   const continueAsGuest = useParcumStore((s) => s.continueAsGuest);
+  const friends = useParcumStore((s) => s.friends);
+  const parks = useParcumStore((s) => s.parks);
+  const enterPark = useParcumStore((s) => s.enterPark);
+  const rewardsStats = useParcumStore((s) => s.rewards);
   const continueWithGoogle = useParcumStore((s) => s.continueWithGoogle);
   const checkUsername = useParcumStore((s) => s.checkUsername);
   const usernameSuggestions = useParcumStore((s) => s.usernameSuggestions);
@@ -244,8 +255,8 @@ export function ProfilePanel() {
               className="gold-btn"
               onClick={() => {
                 if (mode === 'signin') void signIn(login, password);
-                else if (authUser?.guest) void upgradeGuest({ displayName: username, username, email, password, archetype: profile.archetype });
-                else void signUp({ username, email, password });
+                else if (authUser?.guest) void upgradeGuest({ displayName: profile.name, username, email, password, archetype: profile.archetype });
+                else void signUp({ username, email, password, displayName: profile.name });
               }}
             >
               {mode === 'signin' ? 'Sign In' : authUser?.guest ? 'Create Account' : 'Sign Up'}
@@ -255,10 +266,15 @@ export function ProfilePanel() {
       ) : (
         <button className="ghost-btn mb-3" onClick={() => void signOut()}>Sign out</button>
       )}
-      <h3 className="display text-2xl">{profile.name}</h3>
-      <p className="text-sm text-[var(--muted)]">
-        Level {level.level} · {profile.xp} XP
-      </p>
+      <div className="flex items-center gap-3">
+        <AvatarPortrait id={profile.avatarId} size={64} />
+        <div>
+          <h3 className="display text-2xl">{profile.name}</h3>
+          <p className="text-sm text-[var(--muted)]">
+            {authUser?.username ? `@${authUser.username} · ` : ''}Level {level.level} · {profile.xp} XP
+          </p>
+        </div>
+      </div>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
         <div className="h-full bg-[var(--gold)]" style={{ width: `${Math.round(level.progress * 100)}%` }} />
       </div>
@@ -268,6 +284,101 @@ export function ProfilePanel() {
           value={profile.name}
           onChange={(e) => updateProfile({ name: e.target.value })}
         />
+        {authUser && !authUser.guest && (
+          <input
+            className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+            defaultValue={authUser.username ?? ''}
+            placeholder="@username"
+            onBlur={(e) => {
+              if (e.target.value.trim()) {
+                void backend.updateProfile({ username: e.target.value.trim() }).then((result) => useParcumStore.getState().applyUser(result.user));
+              }
+            }}
+          />
+        )}
+        <AvatarPicker value={profile.avatarId} onChange={(avatarId) => updateProfile({ avatarId })} />
+        <div className="grid grid-cols-2 gap-2 text-xs text-[var(--muted)]">
+          <p>Arcade chips: {profile.chips}</p>
+          <p>Check-ins: {profile.history.length}</p>
+          <p>Friends: {friends.length}</p>
+          <p>Badges: {profile.badges.length}</p>
+          <p>Hosted: {rewardsStats.filter((badge) => badge.id === 'first-host' && badge.unlocked).length ? 'Yes' : 'See badges'}</p>
+          <p>Level {level.level}</p>
+        </div>
+        <p className="text-sm text-[var(--gold)]">Activity Interests</p>
+        <div className="flex flex-wrap gap-2">
+          {ACTIVITY_INTERESTS.map((interest) => (
+            <button
+              key={interest}
+              className={`chip ${profile.interests.includes(interest) ? 'active' : ''}`}
+              onClick={() => updateProfile({
+                interests: profile.interests.includes(interest)
+                  ? profile.interests.filter((item) => item !== interest)
+                  : [...profile.interests, interest],
+              })}
+            >
+              {interest}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-[var(--gold)]">Favorite Parks</p>
+        {profile.favoriteParks.length === 0 && <p className="text-xs text-[var(--muted)]">Heart a park from the map preview or inside the park.</p>}
+        {profile.favoriteParks.map((parkId) => {
+          const park = parks.find((item) => item.id === parkId) ?? parkById(parkId);
+          return (
+            <button key={parkId} className="ghost-btn w-full !py-1 text-left text-sm" onClick={() => park && enterPark(park.slug)}>
+              {park?.name ?? parkId} →
+            </button>
+          );
+        })}
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={authUser?.notifyInterests ?? true}
+            onChange={(e) => {
+              if (!authUser) return;
+              void import('../lib/backend.ts').then(({ backend }) =>
+                backend.updateProfile({ notifyInterests: e.target.checked }).then((result) => useParcumStore.getState().applyUser(result.user)),
+              );
+            }}
+          />
+          Notify me when a new activity matches my interests
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={authUser?.notifyFavorites ?? true}
+            onChange={(e) => {
+              if (!authUser) return;
+              void import('../lib/backend.ts').then(({ backend }) =>
+                backend.updateProfile({ notifyFavorites: e.target.checked }).then((result) => useParcumStore.getState().applyUser(result.user)),
+              );
+            }}
+          />
+          Notify me for new activities in my Favorite Parks
+        </label>
+        <div className="flex gap-2">
+          <button
+            className={`chip ${(authUser?.notifyInterestScope ?? 'selected') === 'selected' ? 'active' : ''}`}
+            onClick={() => authUser && void import('../lib/backend.ts').then(({ backend }) => backend.updateProfile({ notifyInterestScope: 'selected' }).then((result) => useParcumStore.getState().applyUser(result.user)))}
+          >
+            Only selected interests
+          </button>
+          <button
+            className={`chip ${authUser?.notifyInterestScope === 'all' ? 'active' : ''}`}
+            onClick={() => authUser && void import('../lib/backend.ts').then(({ backend }) => backend.updateProfile({ notifyInterestScope: 'all' }).then((result) => useParcumStore.getState().applyUser(result.user)))}
+          >
+            All activities
+          </button>
+        </div>
+        <button
+          className="ghost-btn !py-1 text-sm"
+          onClick={() => {
+            if (typeof Notification !== 'undefined') void Notification.requestPermission();
+          }}
+        >
+          Enable browser notifications
+        </button>
         <select
           className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
           value={profile.archetype}

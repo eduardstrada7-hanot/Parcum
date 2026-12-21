@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
-import { Map, MessageCircle, QrCode, Shield, UserRound } from 'lucide-react';
+import { Bell, Map, MessageCircle, QrCode, Shield, UserRound } from 'lucide-react';
 import { levelFromXp } from '../shared/levels.ts';
+import { Arcade } from './components/Arcade.tsx';
 import { AtlasStage } from './components/AtlasStage.tsx';
+import { AvatarPortrait } from './components/AvatarPortrait.tsx';
 import { Joystick } from './components/Joystick.tsx';
 import { ParkWorld } from './components/ParkWorld.tsx';
 import {
@@ -36,6 +38,10 @@ export default function App() {
   const parks = useParcumStore((s) => s.parks);
   const park = parks.find((item) => item.id === parkId);
   const questLabel = useParcumStore((s) => s.questLabel);
+  const unreadNotifications = useParcumStore((s) => s.unreadNotifications);
+  const notifications = useParcumStore((s) => s.notifications);
+  const markNotificationsRead = useParcumStore((s) => s.markNotificationsRead);
+  const openNotification = useParcumStore((s) => s.openNotification);
   const level = levelFromXp(profile.xp);
 
   useEffect(() => {
@@ -86,7 +92,12 @@ export default function App() {
                 Continue as Guest
               </button>
             )}
-            <button className="gold-btn !px-3 !py-1 text-sm" onClick={() => setPanel('profile')}>
+            <button className="relative ghost-btn !px-2 !py-1" onClick={() => setPanel(panel === 'notifications' ? 'none' : 'notifications')} aria-label="Notifications">
+              <Bell size={16} />
+              {unreadNotifications > 0 && <span className="notify-badge">{unreadNotifications}</span>}
+            </button>
+            <button className="gold-btn inline-flex items-center gap-2 !px-3 !py-1 text-sm" onClick={() => setPanel('profile')}>
+              <AvatarPortrait id={profile.avatarId} size={22} />
               {authUser ? `${authUser.displayName} · ${authUser.guest ? 'Guest · ' : ''}Lv ${level.level} · ${profile.xp} XP` : 'Sign Up / Sign In'}
             </button>
           </div>
@@ -124,6 +135,22 @@ export default function App() {
       {panel === 'scan' && <ScanPanel />}
       {panel === 'activity' && <ActivityPanel />}
       {panel === 'create' && <CreatePanel />}
+      {panel === 'arcade' && stage === 'park' && <Arcade />}
+      {panel === 'notifications' && (
+        <aside className="panel absolute right-3 top-16 z-40 w-[min(92vw,340px)] rounded-3xl p-3">
+          <div className="flex items-center justify-between">
+            <p className="display text-sm text-[var(--gold)]">Notifications</p>
+            <button className="chip" onClick={() => void markNotificationsRead()}>Mark all read</button>
+          </div>
+          {notifications.length === 0 && <p className="mt-2 text-sm text-[var(--muted)]">No notifications yet.</p>}
+          {notifications.map((note) => (
+            <button key={note.id} className="mt-2 block w-full rounded-2xl border border-[var(--line)] p-2 text-left" onClick={() => openNotification(note)}>
+              <strong className="text-sm">{note.title}</strong>
+              <p className="text-xs text-[var(--muted)]">{note.body}</p>
+            </button>
+          ))}
+        </aside>
+      )}
 
       {celebrate && (
         <div className="panel absolute left-1/2 top-16 z-40 -translate-x-1/2 rounded-2xl px-4 py-2 text-sm text-[var(--gold)]">{celebrate}</div>

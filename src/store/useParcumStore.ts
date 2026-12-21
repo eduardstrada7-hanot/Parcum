@@ -8,6 +8,8 @@ import { guestNickname } from '../../shared/guest.ts';
 import { chooseLaunchLocation, questBanner, type LocatedPlace } from '../../shared/location.ts';
 import type { NearbyPark } from '../../shared/nearby.ts';
 import { resolveStateQuery, shouldIgnoreLaunchLocation, stateByCode } from '../../shared/states.ts';
+import { citiesForParks, parksInCity } from '../../shared/cities.ts';
+import { DEFAULT_AVATAR } from '../../shared/avatars.ts';
 import type {
   Activity,
   ActivityCategory,
@@ -19,14 +21,14 @@ import type {
 import { seededActivities, seededChat, seededExplorers } from '../data/seed.ts';
 import { loadJson, saveJson } from '../lib/storage.ts';
 import { openRealtime, pingBackend, sendRealtime } from '../lib/api.ts';
-import { backend, type AuthUser } from '../lib/backend.ts';
+import { backend, type AppNotification, type AuthUser } from '../lib/backend.ts';
 import { searchUsParks } from '../lib/parkSearch.ts';
 import { discloseBadge, proveParkPresence, provisionMidnightIdentity } from '../lib/midnight/adapter.ts';
 import { backupIdentityWithPasskey } from '../lib/midnight/identity.ts';
 import type { MidnightConnection, ZkProofBundle } from '../lib/midnight/types.ts';
 
 export type Stage = 'globe' | 'usa' | 'park';
-export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 'scan' | 'activity';
+export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 'scan' | 'activity' | 'arcade' | 'notifications';
 
 interface ParcumState {
   stage: Stage;
@@ -130,6 +132,15 @@ interface ParcumState {
   livePeople: Array<{ id: string; name: string; parkId: string; lat: number; lng: number; hue: number }>;
   exploreState: (code: string) => Promise<void>;
   exploreQuery: (query?: string) => Promise<void>;
+  previewParkSlug: string | null;
+  previewPark: (slug: string) => void;
+  exploreCity: (city: string) => void;
+  notifications: AppNotification[];
+  unreadNotifications: number;
+  refreshNotifications: () => Promise<void>;
+  markNotificationsRead: (id?: string) => Promise<void>;
+  toggleFavoritePark: (parkId: string) => Promise<void>;
+  openNotification: (note: AppNotification) => void;
 }
 
 const defaultProfile: Profile = {
@@ -138,7 +149,11 @@ const defaultProfile: Profile = {
   archetype: 'Explorer',
   bio: 'Walking parks, collecting dawn light.',
   avatarHue: 142,
+  avatarId: DEFAULT_AVATAR,
   xp: 40,
+  chips: 500,
+  interests: [],
+  favoriteParks: [],
   badges: [],
   history: [],
   guest: true,
@@ -176,7 +191,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   query: '',
   category: 'All',
   liveOnly: false,
-  profile: loadJson('profile', defaultProfile),
+  profile: { ...defaultProfile, ...loadJson('profile', defaultProfile) },
   activities: loadJson('activities', seededActivities()),
   explorers: seededExplorers(),
   chat: loadJson('chat', seededChat()),
@@ -214,6 +229,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   usernameSuggestions: [],
   toast: null,
   visitedParks: loadJson('visited', []),
+  previewParkSlug: null,
+  notifications: [],
+  unreadNotifications: 0,
 
   boot: async () => {
     if (booted) return;
@@ -252,11 +270,23 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         if (me.user) get().applyUser(me.user);
         await get().refreshLiveData();
         await get().refreshSocial();
+        await get().refreshNotifications();
       } catch {
         // session optional
       }
       realtimeHandler = (payload) => {
-        const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage; activity?: Activity; people?: Array<{ id: string; name: string; parkId: string; lat: number; lng: number; hue: number }> };
+        const data = payload as { type?: string; explorers?: Explorer[]; chat?: ChatMessage; activity?: Activity; notification?: AppNotification; people?: Array<{ id: string; name: string; parkId: string; lat: number; lng: number; hue: number }> };
+        if (data.type === 'notification' && data.notification) {
+          const note = data.notification;
+          set((state) => ({
+            notifications: [note, ...state.notifications.filter((item) => item.id !== note.id)],
+            unreadNotifications: state.unreadNotifications + (note.read ? 0 : 1),
+            toast: note.title,
+          }));
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification(note.title, { body: note.body });
+          }
+        }
         if (data.type === 'live' && data.people) {
           set({ livePeople: data.people });
         }
@@ -322,6 +352,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     set({
       stage: 'park',
       selectedParkId: park.id,
+      previewParkSlug: null,
       player: { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 + 80 },
       chatChannel: `park:${park.id}`,
       panel: 'none',
@@ -340,7 +371,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
 
   leavePark: () => {
     window.history.replaceState({}, '', '/');
-    set({ stage: 'usa', selectedParkId: null, panel: 'none', chatChannel: 'global' });
+    set({ stage: 'usa', selectedParkId: null, panel: 'none', chatChannel: 'global', previewParkSlug: null });
   },
 
   setQuery: (query) => set({ query }),
@@ -403,7 +434,11 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       archetype: user.archetype as Profile['archetype'],
       bio: user.bio,
       avatarHue: user.avatarHue,
+      avatarId: user.avatarId ?? DEFAULT_AVATAR,
       xp: user.xp,
+      chips: user.chips ?? get().profile.chips ?? 500,
+      interests: user.interests ?? [],
+      favoriteParks: user.favoriteParks ?? [],
       badges: user.badges,
       guest: user.guest,
       privacyShield: user.privacyShield,
@@ -499,6 +534,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     try {
       const result = await backend.guest(guestNickname(nickname ?? get().profile.name));
       get().applyUser(result.user);
+      void get().refreshNotifications();
       set({ toast: `Continuing as ${result.user.displayName}` });
       return true;
     } catch (error) {
@@ -544,6 +580,8 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     set({
       locationLocked: true,
       activeState: state.code,
+      selectedCity: null,
+      previewParkSlug: null,
       query: state.name,
       questLabel: state.name,
       cameraTarget: { lat: state.lat, lng: state.lng, zoom: state.zoom, nonce: Date.now() },
@@ -563,6 +601,82 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       }));
       set({ nearbyParks: parks, toast: `Showing curated parks in ${state.name}.` });
     }
+  },
+
+  previewPark: (slug) => {
+    const park = parkBySlug(slug) ?? get().parks.find((item) => item.slug === slug) ?? get().nearbyParks.find((item) => item.slug === slug);
+    if (!park) {
+      set({ toast: 'That park is not on the Parcum map yet.' });
+      return;
+    }
+    get().adoptPark(park);
+    if (get().previewParkSlug === park.slug) {
+      get().enterPark(park.slug);
+      return;
+    }
+    set({
+      previewParkSlug: park.slug,
+      selectedParkId: park.id,
+      locationLocked: true,
+      cameraTarget: { lat: park.lat, lng: park.lng, zoom: 15.5, nonce: Date.now() },
+      questLabel: `${park.name} · ${park.city}, ${park.state}`,
+    });
+  },
+
+  exploreCity: (city) => {
+    const parks = parksInCity(get().nearbyParks.length ? get().nearbyParks : get().parks, city, get().activeState);
+    const option = citiesForParks(parks, get().activeState)[0];
+    if (!option) return;
+    set({
+      selectedCity: option.city,
+      previewParkSlug: null,
+      nearbyParks: parks.map((park) => ({ ...park, meters: 'meters' in park ? Number(park.meters) : 0, distanceLabel: 'distanceLabel' in park ? String(park.distanceLabel) : park.city })),
+      locationLocked: true,
+      questLabel: `${option.city}, ${option.state}`,
+      cameraTarget: { lat: option.lat, lng: option.lng, zoom: 12, nonce: Date.now() },
+    });
+  },
+
+  refreshNotifications: async () => {
+    if (!get().backendLive || !get().authUser) return;
+    try {
+      const result = await backend.notifications();
+      set({ notifications: result.notifications, unreadNotifications: result.unread });
+    } catch {
+      // optional
+    }
+  },
+
+  markNotificationsRead: async (id) => {
+    if (!get().backendLive || !get().authUser) return;
+    const result = await backend.readNotifications(id);
+    set({ notifications: result.notifications, unreadNotifications: result.unread });
+  },
+
+  toggleFavoritePark: async (parkId) => {
+    if (!get().authUser) {
+      await get().continueAsGuest(get().profile.name);
+    }
+    const favorite = !get().profile.favoriteParks.includes(parkId);
+    const favoriteParks = favorite ? [...get().profile.favoriteParks, parkId] : get().profile.favoriteParks.filter((id) => id !== parkId);
+    const profile = { ...get().profile, favoriteParks };
+    saveJson('profile', profile);
+    set({ profile, toast: favorite ? 'Saved as a favorite park.' : 'Removed from favorite parks.' });
+    if (get().backendLive) {
+      try {
+        const result = await backend.favoritePark(parkId, favorite);
+        get().applyUser(result.user);
+      } catch {
+        // local favorite still kept
+      }
+    }
+  },
+
+  openNotification: (note) => {
+    void get().markNotificationsRead(note.id);
+    if (note.parkSlug) get().enterPark(note.parkSlug);
+    if (note.activityId) get().selectActivity(note.activityId);
+    set({ panel: note.activityId ? 'activity' : 'none' });
   },
 
   exploreQuery: async (raw) => {
@@ -755,7 +869,14 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         bio: profile.bio,
         archetype: profile.archetype,
         avatarHue: profile.avatarHue,
+        avatarId: profile.avatarId,
         privacyShield: profile.privacyShield,
+        interests: profile.interests,
+        favoriteParks: profile.favoriteParks,
+        username: get().authUser?.username ?? undefined,
+        notifyInterests: get().authUser?.notifyInterests,
+        notifyFavorites: get().authUser?.notifyFavorites,
+        notifyInterestScope: get().authUser?.notifyInterestScope,
       }).then((result) => get().applyUser(result.user)).catch(() => undefined);
     }
   },

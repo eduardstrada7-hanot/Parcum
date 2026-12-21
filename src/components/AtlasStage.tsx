@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { citiesForParks, parksInCity } from '../../shared/cities.ts';
 import { formatMiles } from '../../shared/location.ts';
 import { resolveStateQuery, stateByName, US_STATES } from '../../shared/states.ts';
 import { basemapStyle, type BasemapId } from '../lib/basemap.ts';
@@ -16,7 +17,13 @@ export function AtlasStage() {
   const cameraTarget = useParcumStore((s) => s.cameraTarget);
   const questLabel = useParcumStore((s) => s.questLabel);
   const activeState = useParcumStore((s) => s.activeState);
+  const previewPark = useParcumStore((s) => s.previewPark);
+  const previewParkSlug = useParcumStore((s) => s.previewParkSlug);
   const enterPark = useParcumStore((s) => s.enterPark);
+  const selectedCity = useParcumStore((s) => s.selectedCity);
+  const exploreCity = useParcumStore((s) => s.exploreCity);
+  const toggleFavoritePark = useParcumStore((s) => s.toggleFavoritePark);
+  const favoriteParks = useParcumStore((s) => s.profile.favoriteParks);
   const searchParksInArea = useParcumStore((s) => s.searchParksInArea);
   const exploreState = useParcumStore((s) => s.exploreState);
   const exploreQuery = useParcumStore((s) => s.exploreQuery);
@@ -129,7 +136,7 @@ export function AtlasStage() {
     if (!map) return;
     const place = () => {
       markersRef.current.forEach((marker) => marker.remove());
-      const source = nearbyParks.length ? nearbyParks : parks;
+      const source = parksInCity(nearbyParks.length ? nearbyParks : parks, useParcumStore.getState().selectedCity, useParcumStore.getState().activeState);
       markersRef.current = source.slice(0, 80).map((park, index) => {
         const count = activities.filter((activity) => activity.parkId === park.id).length;
         const el = document.createElement('button');
@@ -146,7 +153,7 @@ export function AtlasStage() {
             useParcumStore.setState({ selectedParkId: park.id });
             return;
           }
-          enterPark(park.slug);
+          previewPark(park.slug);
         });
         const crowd = source.slice(0, index).filter((other) => Math.hypot(other.lat - park.lat, other.lng - park.lng) < 0.004).length;
         return new maplibregl.Marker({ element: el, offset: [crowd * 14, crowd * -10] }).setLngLat([park.lng, park.lat]).addTo(map);
@@ -161,9 +168,12 @@ export function AtlasStage() {
       window.clearTimeout(stop);
       map.off('load', place);
     };
-  }, [nearbyParks, parks, activities, enterPark, basemap]);
+  }, [nearbyParks, parks, activities, previewPark, basemap, selectedCity, activeState]);
 
-  const list = nearbyParks.length ? nearbyParks : [];
+  const source = nearbyParks.length ? nearbyParks : [];
+  const cities = citiesForParks(source, activeState);
+  const list = parksInCity(source, selectedCity, activeState);
+  const preview = list.find((park) => park.slug === previewParkSlug) ?? source.find((park) => park.slug === previewParkSlug) ?? parks.find((park) => park.slug === previewParkSlug);
 
   return (
     <div className="relative h-full w-full">
@@ -204,6 +214,15 @@ export function AtlasStage() {
               Dark Topo
             </button>
           </div>
+          {cities.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {cities.slice(0, 12).map((city) => (
+                <button key={`${city.state}-${city.city}`} className={`chip ${selectedCity === city.city ? 'active' : ''}`} onClick={() => exploreCity(city.city)}>
+                  {city.city} · {city.count}
+                </button>
+              ))}
+            </div>
+          )}
           {areaDirty && (
             <button
               className="ghost-btn mt-2 w-full !py-1 text-sm"
@@ -223,11 +242,25 @@ export function AtlasStage() {
         <div className="panel absolute bottom-24 left-3 z-10 max-h-[38vh] w-[min(92vw,320px)] overflow-auto rounded-3xl p-3">
           <p className="text-xs text-[var(--muted)]">{list.length ? `${list.length} real parks nearby` : 'No parks found in this state yet'}</p>
           {list.slice(0, 12).map((park) => (
-            <button key={park.id} className="mt-2 block w-full rounded-2xl border border-[var(--line)] p-2 text-left" onClick={() => enterPark(park.slug)}>
+            <button key={park.id} className="mt-2 block w-full rounded-2xl border border-[var(--line)] p-2 text-left" onClick={() => previewPark(park.slug)}>
               <strong className="text-sm">{park.name}</strong>
-              <p className="text-xs text-[var(--gold)]">{park.distanceLabel ?? formatMiles(park.meters)}</p>
+              <p className="text-xs text-[var(--gold)]">{park.city}, {park.state} · {park.distanceLabel ?? formatMiles(park.meters)}</p>
             </button>
           ))}
+        </div>
+      )}
+      {preview && (
+        <div className="panel absolute bottom-24 right-3 z-20 w-[min(92vw,340px)] rounded-3xl p-4">
+          <p className="text-xs text-[var(--muted)]">{preview.city}, {preview.state}</p>
+          <h3 className="display text-2xl">{preview.name}</h3>
+          <p className="mt-1 text-sm text-[var(--muted)]">{preview.blurb}</p>
+          <p className="mt-2 text-sm">{preview.acreage} acres · {activities.filter((activity) => activity.parkId === preview.id).length} live activities</p>
+          <div className="mt-3 flex gap-2">
+            <button className="ghost-btn !px-3 !py-1 text-sm" onClick={() => void toggleFavoritePark(preview.id)}>
+              {favoriteParks.includes(preview.id) ? '♥ Favorite Park' : '♡ Favorite Park'}
+            </button>
+            <button className="gold-btn !px-3 !py-1 text-sm" onClick={() => enterPark(preview.slug)}>Enter Park →</button>
+          </div>
         </div>
       )}
     </div>

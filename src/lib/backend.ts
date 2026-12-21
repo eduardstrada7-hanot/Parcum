@@ -6,11 +6,32 @@ export interface AuthUser {
   archetype: string;
   bio: string;
   avatarHue: number;
+  avatarId?: string;
   avatarUrl?: string | null;
   xp: number;
+  chips?: number;
+  interests?: string[];
+  favoriteParks?: string[];
+  notifyInterests?: boolean;
+  notifyFavorites?: boolean;
+  notifyInterestScope?: 'all' | 'selected';
+  arcadeWins?: number;
+  arcadePlays?: number;
   guest: boolean;
   privacyShield: boolean;
   badges: string[];
+}
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  parkSlug: string | null;
+  activityId: string | null;
+  read: boolean;
+  createdAt: number;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -73,6 +94,19 @@ export const backend = {
   nearby: (lat: number, lng: number, radiusMeters = 8000) =>
     request<Array<Record<string, unknown>>>(`/api/parks/nearby?${new URLSearchParams({ lat: String(lat), lng: String(lng), radiusMeters: String(radiusMeters) })}`),
   stateParks: (state: string) => request<Array<Record<string, unknown>>>(`/api/parks/state?state=${encodeURIComponent(state)}`),
+  favoritePark: (parkId: string, favorite: boolean) =>
+    request<{ user: AuthUser; favoriteParks: string[] }>('/api/parks/favorite', { method: 'POST', body: JSON.stringify({ parkId, favorite }) }),
+  notifications: () => request<{ notifications: AppNotification[]; unread: number }>('/api/notifications'),
+  readNotifications: (id?: string) => request<{ notifications: AppNotification[]; unread: number }>('/api/notifications/read', { method: 'POST', body: JSON.stringify(id ? { id } : {}) }),
+  arcade: () => request<{ chips: number; xp: number; wins: number; plays: number }>('/api/arcade'),
+  refillArcade: () => request<{ chips: number; refilled: boolean }>('/api/arcade/refill', { method: 'POST', body: '{}' }),
+  slots: (bet: number) => request<Record<string, unknown>>('/api/arcade/slots', { method: 'POST', body: JSON.stringify({ bet }) }),
+  roulette: (bets: Array<{ kind: string; value?: number; amount: number }>) =>
+    request<Record<string, unknown>>('/api/arcade/roulette', { method: 'POST', body: JSON.stringify({ bets }) }),
+  pokerStart: (seats: number, buyIn: number) =>
+    request<Record<string, unknown>>('/api/arcade/poker/start', { method: 'POST', body: JSON.stringify({ seats, buyIn }) }),
+  pokerAction: (action: string, amount = 0) =>
+    request<Record<string, unknown>>('/api/arcade/poker/action', { method: 'POST', body: JSON.stringify({ action, amount }) }),
   geometry: (slug: string, bounds?: { south: number; west: number; north: number; east: number }) =>
     request<{ slug: string; source: string; features: unknown[] }>(
       `/api/parks/${encodeURIComponent(slug)}/geometry${bounds ? `?${new URLSearchParams({ south: String(bounds.south), west: String(bounds.west), north: String(bounds.north), east: String(bounds.east) })}` : ''}`,
