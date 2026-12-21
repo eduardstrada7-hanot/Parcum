@@ -75,6 +75,7 @@ interface ParcumState {
   signOut: () => Promise<void>;
   upgradeGuest: (input: { displayName: string; username: string; email: string; password: string; archetype: string }) => Promise<boolean>;
   refreshLiveData: () => Promise<void>;
+  loadChatChannel: (channel: string) => Promise<void>;
   rewards: Array<{ id: string; name: string; description: string; unlocked: boolean; earnedAt: number | null; progress: { current: number; goal: number } }>;
   friends: Array<{ id: string; username: string; display_name: string; current_park_id: string | null }>;
   incomingFriends: Array<{ id: string; username: string; display_name: string }>;
@@ -103,6 +104,7 @@ interface ParcumState {
   generatePresenceProof: () => Promise<void>;
   discloseOwnedBadge: (badgeId: string) => Promise<void>;
   setToast: (toast: string | null) => void;
+  setCelebrate: (celebrate: string | null) => void;
 }
 
 const defaultProfile: Profile = {
@@ -326,7 +328,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   setCategory: (category) => set({ category }),
   setLiveOnly: (liveOnly) => set({ liveOnly }),
   setPanel: (panel) => set({ panel }),
-  setChatChannel: (chatChannel) => set({ chatChannel, dmPeerId: chatChannel.startsWith('dm:') ? get().dmPeerId : null }),
+  setChatChannel: (chatChannel) => {
+    set({ chatChannel, dmPeerId: chatChannel.startsWith('dm:') ? get().dmPeerId : null });
+    if (get().backendLive) void get().loadChatChannel(chatChannel);
+  },
   openDm: (peerId) => {
     const ids = [get().profile.id, peerId].sort();
     const channel = `dm:${ids[0]}:${ids[1]}`;
@@ -360,19 +365,34 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     if (get().backendLive && previousId !== user.id) connectRealtime();
   },
 
+  loadChatChannel: async (channel) => {
+    if (!get().backendLive) return;
+    try {
+      const messages = (await backend.chat(channel)) as ChatMessage[];
+      set((state) => ({
+        chat: [...state.chat.filter((message) => message.channel !== channel), ...messages],
+      }));
+    } catch {
+      // private channel or signed out
+    }
+  },
+
   refreshLiveData: async () => {
     if (!get().backendLive) return;
     const parkId = get().selectedParkId ?? undefined;
-    const [activities, chat] = await Promise.all([
+    const channels = new Set(['global', get().chatChannel]);
+    if (parkId) channels.add(`park:${parkId}`);
+    const [activities, ...histories] = await Promise.all([
       backend.activities(parkId) as Promise<Activity[]>,
-      backend.chat(get().chatChannel) as Promise<ChatMessage[]>,
+      ...[...channels].map((channel) => backend.chat(channel).catch(() => []) as Promise<ChatMessage[]>),
     ]);
-    set({
+    const loaded = new Set(channels);
+    set((state) => ({
       activities: parkId
-        ? [...activities, ...get().activities.filter((item) => item.parkId !== parkId)]
+        ? [...activities, ...state.activities.filter((item) => item.parkId !== parkId)]
         : activities,
-      chat: chat.length ? chat : get().chat,
-    });
+      chat: [...state.chat.filter((message) => !loaded.has(message.channel)), ...histories.flat()],
+    }));
   },
 
   refreshSocial: async () => {
@@ -586,13 +606,14 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       }
       void backend.createActivity(input).then((result) => {
         const activity = result.activity as Activity;
+        if (result.user) get().applyUser(result.user);
         set({
           activities: [activity, ...get().activities.filter((item) => item.id !== activity.id)],
           panel: 'none',
           toast: activity.visibility === 'private' && activity.inviteCode
             ? `Private activity saved. Invite code ${activity.inviteCode}`
             : 'Activity saved and live in this park.',
-          celebrate: 'Host reward unlocked',
+          celebrate: result.unlocked?.length ? `Badge unlocked: ${result.unlocked.join(', ')}` : 'Host reward unlocked',
         });
         void get().refreshSocial();
       }).catch((error: unknown) => {
@@ -847,6 +868,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   },
 
   setToast: (toast) => set({ toast }),
+  setCelebrate: (celebrate) => set({ celebrate }),
 }));
 
 export function filteredParks(): Park[] {

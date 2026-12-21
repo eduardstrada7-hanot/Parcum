@@ -34,7 +34,7 @@ export const backend = {
   history: () => request<{ checkins: { title: string; park_id: string; activity_id: string; created_at: number }[]; hosted: unknown[] }>('/api/profile/history'),
   activities: (parkId?: string, invite?: string) =>
     request<unknown[]>(`/api/activities?${new URLSearchParams({ ...(parkId ? { parkId } : {}), ...(invite ? { invite } : {}) })}`),
-  createActivity: (body: Record<string, unknown>) => request<{ activity: unknown }>('/api/activities', { method: 'POST', body: JSON.stringify(body) }),
+  createActivity: (body: Record<string, unknown>) => request<{ activity: unknown; user?: AuthUser; unlocked?: string[] }>('/api/activities', { method: 'POST', body: JSON.stringify(body) }),
   cancelActivity: (id: string) => request<{ ok: boolean }>(`/api/activities/${id}/cancel`, { method: 'POST', body: '{}' }),
   checkin: (id: string, body: Record<string, unknown>) =>
     request<{ user: AuthUser; activity: unknown }>(`/api/activities/${id}/checkin`, { method: 'POST', body: JSON.stringify(body) }),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { parkById } from '../../shared/parks.ts';
 
 import { BADGES } from '../../shared/badges.ts';
@@ -71,6 +71,11 @@ export function ChatPanel() {
   const [text, setText] = useState('');
   const parkMuted = Boolean(parkId && (muteParkChat || mutedParks.includes(parkId)));
   const messages = chat.filter((message) => message.channel === channel && !(parkMuted && message.channel.startsWith('park:')));
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [channel, messages.length]);
 
   return (
     <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 flex flex-col rounded-3xl p-3 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
@@ -103,8 +108,7 @@ export function ChatPanel() {
       {(muteParkChat || (parkId && mutedParks.includes(parkId) && channel.startsWith('park:'))) && channel.startsWith('park:') && (
         <p className="mb-2 text-xs text-[var(--muted)]">Park chat is muted. Your walk stays quiet until you turn it back on.</p>
       )}
-      <FriendsBlock />
-      <div className="min-h-0 flex-1 space-y-2 overflow-auto pr-1">
+      <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-auto pr-1">
         {messages.map((message) => (
           <div key={message.id} className="rounded-2xl bg-white/4 p-2">
             <p className="text-xs text-[var(--gold)]">{message.authorName}</p>
@@ -159,6 +163,7 @@ export function ChatPanel() {
       <button className="ghost-btn mt-2" onClick={() => sendKudos('the park circle')}>
         Send kudos
       </button>
+      <FriendsBlock />
     </aside>
   );
 }
@@ -523,6 +528,7 @@ export function ActivityPanel() {
 export function CreatePanel() {
   const parkId = useParcumStore((s) => s.selectedParkId);
   const player = useParcumStore((s) => s.player);
+  const activities = useParcumStore((s) => s.activities);
   const createActivity = useParcumStore((s) => s.createActivity);
   const [title, setTitle] = useState('Lantern circle');
   const [category, setCategory] = useState<(typeof ACTIVITY_CATEGORIES)[number]>('Social');
@@ -575,8 +581,8 @@ export function CreatePanel() {
               visibility,
               inviteCode: visibility === 'private' ? `PARC-${Math.floor(1000 + Math.random() * 9000)}` : undefined,
               zkGate: visibility === 'private',
-              x: player.x,
-              y: player.y,
+              x: player.x + (activities.filter((item) => item.parkId === parkId).length % 5) * 36,
+              y: player.y + Math.floor(activities.filter((item) => item.parkId === parkId).length / 5) * 28,
             });
           }}
         >

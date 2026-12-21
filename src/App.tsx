@@ -29,6 +29,7 @@ export default function App() {
   const toast = useParcumStore((s) => s.toast);
   const celebrate = useParcumStore((s) => s.celebrate);
   const setToast = useParcumStore((s) => s.setToast);
+  const setCelebrate = useParcumStore((s) => s.setCelebrate);
   const setKey = useParcumStore((s) => s.setKey);
   const profile = useParcumStore((s) => s.profile);
   const authUser = useParcumStore((s) => s.authUser);
@@ -56,6 +57,12 @@ export default function App() {
     const id = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(id);
   }, [toast, setToast]);
+
+  useEffect(() => {
+    if (!celebrate) return;
+    const id = window.setTimeout(() => setCelebrate(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [celebrate, setCelebrate]);
 
   return (
     <div className="relative h-full w-full overflow-hidden">

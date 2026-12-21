@@ -353,7 +353,9 @@ app.get('/api/activities', async (req, res) => {
       (invite && invite === row.invite_code);
     if (!allowed) continue;
     const people = await query<{ user_id: string }>('SELECT user_id FROM checkins WHERE activity_id = $1', [row.id]);
-    const mapped = mapActivity(row, people.map((person) => person.user_id));
+    const participants = people.map((person) => person.user_id);
+    if (!participants.includes(String(row.host_id))) participants.unshift(String(row.host_id));
+    const mapped = mapActivity(row, participants);
     if (row.visibility === 'private' && row.host_id !== user?.id) mapped.inviteCode = undefined;
     visible.push(mapped);
   }
@@ -405,7 +407,7 @@ app.post('/api/activities', async (req, res) => {
   const row = (await query<Record<string, unknown>>('SELECT * FROM activities WHERE id = $1', [id]))[0];
   const activity = mapActivity(row, [user.id]);
   broadcastActivity(activity);
-  res.json({ activity, unlocked: rewards.unlocked });
+  res.json({ activity, unlocked: rewards.unlocked, user: await userFromRequest(req) });
 });
 
 app.patch('/api/activities/:id', async (req, res) => {
@@ -490,7 +492,9 @@ app.post('/api/activities/:id/checkin', async (req, res) => {
   if (row.host_id && row.host_id !== user.id) await evaluateRewards(String(row.host_id));
   user = (await userFromRequest(req))!;
   const people = await query<{ user_id: string }>('SELECT user_id FROM checkins WHERE activity_id = $1', [row.id]);
-  const activity = mapActivity(row, people.map((person) => person.user_id));
+  const participants = people.map((person) => person.user_id);
+  if (!participants.includes(String(row.host_id))) participants.unshift(String(row.host_id));
+  const activity = mapActivity(row, participants);
   broadcastActivity(activity);
   res.json({ user, activity, unlocked: rewards.unlocked });
 });

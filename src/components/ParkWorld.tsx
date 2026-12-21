@@ -179,8 +179,10 @@ export function ParkWorld() {
       const activities = state.activities.filter(
         (activity) => activity.parkId === park.id && (activity.visibility === 'public' || activity.participants.includes(state.profile.id)),
       );
-      for (const activity of activities) {
+      activities.forEach((activity, index) => {
         const pulse = 16 + Math.sin(now / 280) * 4;
+        const nearby = activities.slice(0, index).filter((other) => Math.hypot(other.x - activity.x, other.y - activity.y) < 48).length;
+        const labelY = activity.y - 18 - nearby * 14;
         ctx.fillStyle = CATEGORY_COLOR[activity.category] ?? '#f3d48a';
         ctx.globalAlpha = 0.22;
         ctx.beginPath();
@@ -195,8 +197,8 @@ export function ParkWorld() {
         ctx.textAlign = 'center';
         ctx.fillText(activity.category, activity.x, activity.y + 4);
         ctx.fillStyle = '#f6f0e4';
-        ctx.fillText(`${activity.title} · ${activity.participants.length}`, activity.x, activity.y - 18);
-      }
+        ctx.fillText(`${activity.title} · ${activity.participants.length}`, activity.x, labelY);
+      });
 
       for (const npc of state.explorers.filter((item) => item.parkId === park.id)) {
         ctx.fillStyle = `hsl(${npc.avatarHue} 55% 58%)`;
