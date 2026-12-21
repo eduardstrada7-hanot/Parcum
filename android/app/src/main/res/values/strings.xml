@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Parcum</string>
+    <string name="title_activity_main">Parcum</string>
+    <string name="package_name">network.parcum.app</string>
+    <string name="custom_url_scheme">parcum</string>
+</resources>

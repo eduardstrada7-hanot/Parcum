@@ -1,0 +1,68 @@
+pragma language_version 0.27;
+
+import CompactStandardLibrary;
+
+// Parcum — Private Event Access
+//
+// Hosts publish only an invite commitment (hash of the secret invite code).
+// Attendees prove they know a valid invite or eligibility secret without
+// revealing the code, their social graph, or who invited them.
+
+export sealed ledger activityId: Bytes<32>;
+export sealed ledger inviteCommitment: Bytes<32>;
+export ledger eligibilityRoot: Bytes<32>;
+export ledger admissionCount: Counter;
+export ledger usedAdmissionNullifiers: Map<Bytes<32>, Boolean>;
+export ledger lastAdmissionNullifier: Bytes<32>;
+
+constructor(id: Bytes<32>, commitment: Bytes<32>, root: Bytes<32>) {
+  activityId = disclose(id);
+  inviteCommitment = disclose(commitment);
+  eligibilityRoot = disclose(root);
+}
+
+witness inviteSecret(): Bytes<32>;
+witness attendeeSecret(): Bytes<32>;
+witness eligibilityPathLeaf(): Bytes<32>;
+
+circuit commitInvite(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([
+    pad(32, "parcum:invite:commit:v1"),
+    secret,
+  ]);
+}
+
+circuit admissionNullifier(secret: Bytes<32>, activity: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([
+    pad(32, "parcum:admit:nul:v1"),
+    secret,
+    activity,
+  ]);
+}
+
+export circuit proveAdmission(): [] {
+  const invite = inviteSecret();
+  const attendee = attendeeSecret();
+  const leaf = eligibilityPathLeaf();
+
+  const opened = commitInvite(invite);
+  assert(opened == inviteCommitment, "invite commitment mismatch");
+
+  // Eligibility leaf is a hash of the attendee secret; the social graph stays private.
+  const expectedLeaf = persistentHash<Vector<2, Bytes<32>>>([
+    pad(32, "parcum:eligible:leaf:v1"),
+    attendee,
+  ]);
+  assert(leaf == expectedLeaf, "eligibility leaf mismatch");
+  assert(eligibilityRoot != pad(32, ""), "eligibility root unset");
+
+  const nul = admissionNullifier(attendee, activityId);
+  assert(!usedAdmissionNullifiers.member(disclose(nul)), "admission already claimed");
+  usedAdmissionNullifiers.insert(disclose(nul), disclose(true));
+  admissionCount.increment(1);
+  lastAdmissionNullifier = disclose(nul);
+}
+
+export circuit rotateEligibilityRoot(nextRoot: Bytes<32>): [] {
+  eligibilityRoot = disclose(nextRoot);
+}

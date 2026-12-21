@@ -1,0 +1,71 @@
+pragma language_version 0.27;
+
+import CompactStandardLibrary;
+
+// Parcum — Zero-Knowledge Proof of Park Presence
+//
+// Private witness: the explorer's GPS coordinates and device secret stay on-device.
+// Public ledger: park id, epoch, presence count, and a one-time nullifier.
+// Exact latitude/longitude never leave the proof.
+
+export sealed ledger parkId: Bytes<32>;
+export sealed ledger minLatE6: Uint<32>;
+export sealed ledger maxLatE6: Uint<32>;
+export sealed ledger minLngE6: Uint<32>;
+export sealed ledger maxLngE6: Uint<32>;
+export ledger epoch: Counter;
+export ledger presenceCount: Counter;
+export ledger usedNullifiers: Map<Bytes<32>, Boolean>;
+export ledger lastDisclosedPark: Bytes<32>;
+export ledger lastDisclosedNullifier: Bytes<32>;
+
+constructor(
+  id: Bytes<32>,
+  southE6: Uint<32>,
+  northE6: Uint<32>,
+  westE6: Uint<32>,
+  eastE6: Uint<32>,
+) {
+  parkId = disclose(id);
+  minLatE6 = disclose(southE6);
+  maxLatE6 = disclose(northE6);
+  minLngE6 = disclose(westE6);
+  maxLngE6 = disclose(eastE6);
+}
+
+witness privateLatitudeE6(): Uint<32>;
+witness privateLongitudeE6(): Uint<32>;
+witness deviceSecret(): Bytes<32>;
+
+circuit presenceNullifier(secret: Bytes<32>, park: Bytes<32>, round: Field): Bytes<32> {
+  return persistentHash<Vector<4, Bytes<32>>>([
+    pad(32, "parcum:presence:nul:v1"),
+    secret,
+    park,
+    round as Bytes<32>,
+  ]);
+}
+
+export circuit provePresence(): [] {
+  const lat = privateLatitudeE6();
+  const lng = privateLongitudeE6();
+  const secret = deviceSecret();
+
+  // Geofence is proven in-circuit. Coordinates are never written to the ledger.
+  assert(lat >= minLatE6, "latitude south of park");
+  assert(lat <= maxLatE6, "latitude north of park");
+  assert(lng >= minLngE6, "longitude west of park");
+  assert(lng <= maxLngE6, "longitude east of park");
+
+  const nul = presenceNullifier(secret, parkId, epoch as Field);
+  assert(!usedNullifiers.member(disclose(nul)), "presence already claimed this epoch");
+
+  usedNullifiers.insert(disclose(nul), disclose(true));
+  presenceCount.increment(1);
+  lastDisclosedPark = disclose(parkId);
+  lastDisclosedNullifier = disclose(nul);
+}
+
+export circuit advanceEpoch(): [] {
+  epoch.increment(1);
+}

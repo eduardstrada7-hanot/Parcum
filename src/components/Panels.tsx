@@ -1,0 +1,431 @@
+import { useEffect, useState } from 'react';
+import { parkById } from '../../shared/parks.ts';
+import { BADGES } from '../../shared/badges.ts';
+import { levelFromXp } from '../../shared/levels.ts';
+import { ACTIVITY_CATEGORIES, ARCHETYPES } from '../../shared/types.ts';
+import { parkNativeUri, parkQrDataUrl, parkQrSvg, parkWebUrl, parseParkTarget } from '../lib/qr.ts';
+import { laceAvailable } from '../lib/midnight/adapter.ts';
+import { useParcumStore } from '../store/useParcumStore.ts';
+
+export function ChatPanel() {
+  const chat = useParcumStore((s) => s.chat);
+  const channel = useParcumStore((s) => s.chatChannel);
+  const setChatChannel = useParcumStore((s) => s.setChatChannel);
+  const sendChat = useParcumStore((s) => s.sendChat);
+  const sendKudos = useParcumStore((s) => s.sendKudos);
+  const enterPark = useParcumStore((s) => s.enterPark);
+  const joinActivity = useParcumStore((s) => s.joinActivity);
+  const activities = useParcumStore((s) => s.activities);
+  const parkId = useParcumStore((s) => s.selectedParkId);
+  const explorers = useParcumStore((s) => s.explorers);
+  const [text, setText] = useState('');
+  const messages = chat.filter((message) => message.channel === channel);
+
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 flex flex-col rounded-3xl p-3 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
+      <div className="mb-2 flex flex-wrap gap-2">
+        <button className={`chip ${channel === 'global' ? 'active' : ''}`} onClick={() => setChatChannel('global')}>
+          Global
+        </button>
+        {parkId && (
+          <button
+            className={`chip ${channel === `park:${parkId}` ? 'active' : ''}`}
+            onClick={() => setChatChannel(`park:${parkId}`)}
+          >
+            Park
+          </button>
+        )}
+        {explorers.slice(0, 4).map((npc) => (
+          <button key={npc.id} className="chip" onClick={() => useParcumStore.getState().openDm(npc.id)}>
+            {npc.name.split(' ')[0]}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 space-y-2 overflow-auto pr-1">
+        {messages.map((message) => (
+          <div key={message.id} className="rounded-2xl bg-white/4 p-2">
+            <p className="text-xs text-[var(--gold)]">{message.authorName}</p>
+            {message.kind === 'badge' && (
+              <p className="display text-sm text-[var(--leaf)]">Recognition · {message.text}</p>
+            )}
+            {message.kind === 'kudos' && <p className="text-sm text-[var(--gold-2)]">{message.text}</p>}
+            {message.kind === 'invite' && (
+              <div className="mt-1 rounded-xl border border-[var(--line)] p-2">
+                <p className="text-sm">{message.text}</p>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    className="gold-btn !py-1 !text-sm"
+                    onClick={() => {
+                      const activity = activities.find((item) => item.id === message.meta?.activityId);
+                      if (activity) void joinActivity(activity.id, activity.inviteCode);
+                    }}
+                  >
+                    Join
+                  </button>
+                  <button
+                    className="ghost-btn !py-1 !text-sm"
+                    onClick={() => message.meta?.parkSlug && enterPark(message.meta.parkSlug)}
+                  >
+                    Navigate
+                  </button>
+                </div>
+              </div>
+            )}
+            {(message.kind === 'text' || message.kind === 'system') && <p className="text-sm">{message.text}</p>}
+          </div>
+        ))}
+      </div>
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          sendChat(text);
+          setText('');
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-2 outline-none"
+          placeholder="Speak to the commons"
+        />
+        <button className="gold-btn !px-4" type="submit">
+          Send
+        </button>
+      </form>
+      <button className="ghost-btn mt-2" onClick={() => sendKudos('the park circle')}>
+        Send kudos
+      </button>
+    </aside>
+  );
+}
+
+export function ProfilePanel() {
+  const profile = useParcumStore((s) => s.profile);
+  const updateProfile = useParcumStore((s) => s.updateProfile);
+  const discloseOwnedBadge = useParcumStore((s) => s.discloseOwnedBadge);
+  const level = levelFromXp(profile.xp);
+
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
+      <p className="display text-xs tracking-[0.35em] text-[var(--gold)]">EXPLORER</p>
+      <h3 className="display text-2xl">{profile.name}</h3>
+      <p className="text-sm text-[var(--muted)]">
+        Level {level.level} · {profile.xp} XP
+      </p>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+        <div className="h-full bg-[var(--gold)]" style={{ width: `${Math.round(level.progress * 100)}%` }} />
+      </div>
+      <div className="mt-4 grid gap-2">
+        <input
+          className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+          value={profile.name}
+          onChange={(e) => updateProfile({ name: e.target.value })}
+        />
+        <select
+          className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
+          value={profile.archetype}
+          onChange={(e) => updateProfile({ archetype: e.target.value as typeof profile.archetype })}
+        >
+          {ARCHETYPES.map((item) => (
+            <option key={item}>{item}</option>
+          ))}
+        </select>
+        <textarea
+          className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+          value={profile.bio}
+          onChange={(e) => updateProfile({ bio: e.target.value })}
+        />
+        <label className="text-sm text-[var(--muted)]">
+          Avatar hue
+          <input
+            type="range"
+            min={0}
+            max={360}
+            value={profile.avatarHue}
+            onChange={(e) => updateProfile({ avatarHue: Number(e.target.value) })}
+            className="w-full"
+          />
+        </label>
+      </div>
+      <h4 className="mt-4 text-sm text-[var(--gold)]">Badges & recognitions</h4>
+      <div className="mt-2 grid gap-2">
+        {BADGES.map((badge) => {
+          const owned = profile.badges.includes(badge.id);
+          return (
+            <div key={badge.id} className="rounded-2xl border border-[var(--line)] p-2">
+              <div className="flex items-center justify-between">
+                <strong className={owned ? 'text-[var(--leaf)]' : 'text-[var(--muted)]'}>{badge.name}</strong>
+                {owned && (
+                  <button className="chip" onClick={() => void discloseOwnedBadge(badge.id)}>
+                    Disclose
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-[var(--muted)]">{badge.description}</p>
+            </div>
+          );
+        })}
+      </div>
+      <h4 className="mt-4 text-sm text-[var(--gold)]">Activity history</h4>
+      <ul className="mt-2 space-y-1 text-sm text-[var(--muted)]">
+        {profile.history.length === 0 && <li>No check-ins yet.</li>}
+        {profile.history.map((item) => (
+          <li key={`${item.activityId}-${item.at}`}>{item.title}</li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+export function PrivacyPanel() {
+  const profile = useParcumStore((s) => s.profile);
+  const togglePrivacy = useParcumStore((s) => s.togglePrivacy);
+  const connectShield = useParcumStore((s) => s.connectShield);
+  const generatePresenceProof = useParcumStore((s) => s.generatePresenceProof);
+  const lastProof = useParcumStore((s) => s.lastProof);
+  const midnight = useParcumStore((s) => s.midnight);
+
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[420px]">
+      <p className="display text-xs tracking-[0.35em] text-[var(--gold)]">MIDNIGHT NETWORK</p>
+      <h3 className="display text-2xl">Privacy Shield</h3>
+      <p className="mt-2 text-sm text-[var(--muted)]">
+        Prove you are in a park without publishing your path. Lace connects when present; otherwise the local ZK simulator mirrors the Compact circuits.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="gold-btn" onClick={() => void connectShield()}>
+          {laceAvailable() ? 'Connect Lace' : 'Start ZK simulator'}
+        </button>
+        <button className="ghost-btn" onClick={togglePrivacy}>
+          {profile.privacyShield ? 'Stealth on' : 'Enable stealth'}
+        </button>
+        <button className="ghost-btn" onClick={() => void generatePresenceProof()}>
+          Generate ZK check-in
+        </button>
+      </div>
+      {midnight && (
+        <p className="mt-3 text-xs text-[var(--leaf)]">
+          {midnight.walletName} · {midnight.mode} · {midnight.networkId}
+        </p>
+      )}
+      {lastProof && (
+        <div className="mt-4 space-y-2">
+          <p className="text-sm">
+            Circuit <strong>{lastProof.circuit}</strong> · {lastProof.verified ? 'verified' : 'rejected'}
+          </p>
+          {lastProof.fields.map((field) => (
+            <div key={field.label} className="rounded-xl border border-[var(--line)] p-2">
+              <p className="text-[10px] uppercase tracking-widest text-[var(--gold)]">{field.visibility}</p>
+              <p className="text-sm">{field.label}</p>
+              <p className="break-all text-xs text-[var(--muted)]">{field.value}</p>
+            </div>
+          ))}
+          {lastProof.notes.map((note) => (
+            <p key={note} className="text-xs text-[var(--leaf)]">
+              {note}
+            </p>
+          ))}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+export function QrPanel() {
+  const parkId = useParcumStore((s) => s.selectedParkId);
+  const parks = useParcumStore((s) => s.parks);
+  const park = parkById(parkId ?? '') ?? parks[0];
+  const [dataUrl, setDataUrl] = useState<string>('');
+  const web = parkWebUrl(park.slug);
+  const native = parkNativeUri(park.slug);
+
+  useEffect(() => {
+    void parkQrDataUrl(park.slug).then(setDataUrl);
+  }, [park.slug]);
+
+  const download = async (kind: 'png' | 'svg') => {
+    if (kind === 'png') {
+      const url = dataUrl || (await parkQrDataUrl(park.slug));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${park.slug}-parcum.png`;
+      a.click();
+      return;
+    }
+    const svg = await parkQrSvg(park.slug);
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${park.slug}-parcum.svg`;
+    a.click();
+  };
+
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:w-[380px]">
+      <p className="display text-xs tracking-[0.35em] text-[var(--gold)]">PARK SHARE KIT</p>
+      <h3 className="display text-2xl">{park.name}</h3>
+      {dataUrl && <img src={dataUrl} alt={`QR for ${park.name}`} className="mx-auto mt-3 w-52 rounded-2xl bg-[#f4efe4] p-2" />}
+      <p className="mt-3 break-all text-xs text-[var(--muted)]">{web}</p>
+      <p className="break-all text-xs text-[var(--leaf)]">{native}</p>
+      <div className="mt-3 flex gap-2">
+        <button className="gold-btn" onClick={() => void download('png')}>
+          PNG
+        </button>
+        <button className="ghost-btn" onClick={() => void download('svg')}>
+          SVG
+        </button>
+      </div>
+      <div className="mt-4 rounded-2xl border border-dashed border-[var(--gold)] p-4 text-center">
+        <p className="display text-lg">Printable park flyer</p>
+        <p className="text-sm text-[var(--muted)]">Scan to enter {park.name} and see live activities.</p>
+      </div>
+    </aside>
+  );
+}
+
+export function ScanPanel() {
+  const enterPark = useParcumStore((s) => s.enterPark);
+  const setToast = useParcumStore((s) => s.setToast);
+  const [value, setValue] = useState('');
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:w-[380px]">
+      <h3 className="display text-2xl">QR link simulator</h3>
+      <p className="mt-2 text-sm text-[var(--muted)]">Paste a park URL, native URI, or slug to land inside that ARPG world.</p>
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        className="mt-3 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+        placeholder="parcum://park/central-park"
+      />
+      <button
+        className="gold-btn mt-3"
+        onClick={() => {
+          const slug = parseParkTarget(value);
+          if (!slug) setToast('Could not read a park code.');
+          else enterPark(slug);
+        }}
+      >
+        Enter park
+      </button>
+    </aside>
+  );
+}
+
+export function ActivityPanel() {
+  const id = useParcumStore((s) => s.selectedActivityId);
+  const activity = useParcumStore((s) => s.activities.find((item) => item.id === id));
+  const joinActivity = useParcumStore((s) => s.joinActivity);
+  const guestCheckIn = useParcumStore((s) => s.guestCheckIn);
+  const setPanel = useParcumStore((s) => s.setPanel);
+  const player = useParcumStore((s) => s.player);
+  const [guest, setGuest] = useState('Guest Explorer');
+  const [code, setCode] = useState('');
+  if (!activity) return null;
+  const park = parkById(activity.parkId);
+  const dist = Math.round(Math.hypot(activity.x - player.x, activity.y - player.y));
+
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 z-20 max-h-[55vh] overflow-auto rounded-3xl p-4 md:left-auto md:right-4 md:w-[420px]">
+      <p className="text-xs text-[var(--gold)]">{activity.category}</p>
+      <h3 className="display text-2xl">{activity.title}</h3>
+      <p className="text-sm text-[var(--muted)]">
+        {park?.name} · host {activity.hostName} · {activity.participants.length}/{activity.capacity} · {dist}m
+      </p>
+      <p className="mt-2 text-sm">{activity.description}</p>
+      {activity.visibility === 'private' && (
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Invite code"
+          className="mt-3 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+        />
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="gold-btn" onClick={() => void joinActivity(activity.id, code || activity.inviteCode)}>
+          Check in
+        </button>
+        <button className="ghost-btn" onClick={() => setPanel('none')}>
+          Close
+        </button>
+      </div>
+      <div className="mt-3 grid gap-2">
+        <input
+          value={guest}
+          onChange={(e) => setGuest(e.target.value)}
+          className="w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+        />
+        <button className="ghost-btn w-full" onClick={() => guestCheckIn(guest, activity.id)}>
+          Guest check-in
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+export function CreatePanel() {
+  const parkId = useParcumStore((s) => s.selectedParkId);
+  const player = useParcumStore((s) => s.player);
+  const createActivity = useParcumStore((s) => s.createActivity);
+  const [title, setTitle] = useState('Lantern circle');
+  const [category, setCategory] = useState<(typeof ACTIVITY_CATEGORIES)[number]>('Social');
+  const [description, setDescription] = useState('A small gathering on the lawn.');
+  const [visibility, setVisibility] = useState<'public' | 'private'>('public');
+  const [capacity, setCapacity] = useState(16);
+  if (!parkId) return null;
+
+  return (
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 overflow-auto rounded-3xl p-4 md:inset-auto md:right-4 md:top-24 md:w-[380px]">
+      <h3 className="display text-2xl">Pin an activity</h3>
+      <div className="mt-3 grid gap-2">
+        <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <select
+          className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
+          value={category}
+          onChange={(e) => setCategory(e.target.value as typeof category)}
+        >
+          {ACTIVITY_CATEGORIES.map((item) => (
+            <option key={item}>{item}</option>
+          ))}
+        </select>
+        <textarea className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={description} onChange={(e) => setDescription(e.target.value)} />
+        <input
+          type="number"
+          className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2"
+          value={capacity}
+          onChange={(e) => setCapacity(Number(e.target.value))}
+        />
+        <select
+          className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
+          value={visibility}
+          onChange={(e) => setVisibility(e.target.value as typeof visibility)}
+        >
+          <option value="public">Public</option>
+          <option value="private">Private</option>
+        </select>
+        <button
+          className="gold-btn"
+          onClick={() => {
+            const now = Date.now();
+            createActivity({
+              parkId,
+              title,
+              category,
+              description,
+              startsAt: now,
+              endsAt: now + 90 * 60_000,
+              capacity,
+              visibility,
+              inviteCode: visibility === 'private' ? `PARC-${Math.floor(1000 + Math.random() * 9000)}` : undefined,
+              zkGate: visibility === 'private',
+              x: player.x,
+              y: player.y,
+            });
+          }}
+        >
+          Place pin here
+        </button>
+      </div>
+    </aside>
+  );
+}
