@@ -3,6 +3,7 @@ import type { ParkGeometry, ParkGeometryFeature } from './geometry.ts';
 
 export interface ParkLandmark {
   name: string;
+  artist?: string;
   kind: 'statue' | 'fountain' | 'bridge' | 'pavilion' | 'garden' | 'lamp' | 'bench';
   dLat: number;
   dLng: number;
@@ -11,8 +12,8 @@ export interface ParkLandmark {
 const LANDMARKS: Record<string, ParkLandmark[]> = {
   'rittenhouse-square': [
     { name: 'Central Reflecting Fountain', kind: 'fountain', dLat: 0, dLng: 0 },
-    { name: 'Bronze Lion', kind: 'statue', dLat: 0.00018, dLng: -0.00022 },
-    { name: 'Goat Sculpture', kind: 'statue', dLat: -0.00016, dLng: 0.0002 },
+    { name: 'Lion Crushing a Serpent', artist: 'Antoine-Louis Barye', kind: 'statue', dLat: 0.00018, dLng: -0.00022 },
+    { name: 'Billy the Goat', artist: 'Albert Laessle', kind: 'statue', dLat: -0.00016, dLng: 0.0002 },
     { name: 'Stone Balustrade', kind: 'pavilion', dLat: 0.00042, dLng: 0 },
     { name: 'Flowerbed Walk', kind: 'garden', dLat: -0.00028, dLng: -0.0003 },
     { name: 'Promenade Lamp', kind: 'lamp', dLat: 0.00022, dLng: 0.00034 },
@@ -45,6 +46,7 @@ export function landmarksForPark(park: Park): ParkGeometryFeature[] {
   return listed.map((landmark) => ({
     kind: landmark.kind === 'fountain' ? 'water' : 'amenity',
     name: landmark.name,
+    artist: landmark.artist,
     detail: landmark.kind,
     geometry: { type: 'Point', coordinates: [park.lng + landmark.dLng, park.lat + landmark.dLat] },
   }));

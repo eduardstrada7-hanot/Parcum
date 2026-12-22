@@ -6,8 +6,12 @@ import { gpsToWorld, worldToGps, WORLD_HEIGHT, WORLD_WIDTH } from '../../shared/
 import { avatarSvg } from '../../shared/avatars.ts';
 import { isActivityLive } from '../../shared/schedule.ts';
 import { parkById } from '../../shared/parks.ts';
-import { basemapStyle } from '../lib/basemap.ts';
+import { googleEarthUrl } from '../../shared/earth.ts';
+import { basemapStyle, MAP_MAX_PITCH, MAP_MAX_ZOOM } from '../lib/basemap.ts';
+import { EarthTiles } from './EarthTiles.tsx';
 import { useParcumStore } from '../store/useParcumStore.ts';
+
+type ParkView = 'aerial' | 'illustrated' | 'earth';
 
 const TREE_COLORS: Record<string, string> = {
   oak: '#2f7a3a',
@@ -34,7 +38,7 @@ export function ParkWorld() {
   const playerName = useParcumStore((s) => s.profile.name);
   const toggleFavoritePark = useParcumStore((s) => s.toggleFavoritePark);
   const favoriteParks = useParcumStore((s) => s.profile.favoriteParks);
-  const [satellite, setSatellite] = useState(false);
+  const [view, setView] = useState<ParkView>('aerial');
   const park = parkId ? parkById(parkId) ?? useParcumStore.getState().parks.find((item) => item.id === parkId) : null;
 
   useEffect(() => {
@@ -42,13 +46,16 @@ export function ParkWorld() {
     if (!mount || !park) return;
     const map = new maplibregl.Map({
       container: mount,
-      style: satellite ? basemapStyle('satellite') : arpgStyle(),
+      style: view === 'illustrated' ? arpgStyle() : basemapStyle('satellite'),
       center: [park.lng, park.lat],
-      zoom: 18.5,
-      pitch: 42,
+      zoom: 18.2,
+      maxZoom: MAP_MAX_ZOOM,
+      maxPitch: MAP_MAX_PITCH,
+      pitch: 48,
       bearing: -18,
       attributionControl: { compact: true },
     });
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: true }), 'bottom-right');
     mapRef.current = map;
     const framePark = () => {
       map.resize();
@@ -57,27 +64,21 @@ export function ParkWorld() {
           [park.bounds.west, park.bounds.south],
           [park.bounds.east, park.bounds.north],
         ],
-        { padding: 28, pitch: 24, duration: 0, maxZoom: 19.4 },
+        { padding: 28, pitch: 48, duration: 0, maxZoom: 18.4 },
       );
       const span = Math.max(park.bounds.north - park.bounds.south, park.bounds.east - park.bounds.west);
       if (span < 0.006 && map.getZoom() < 18.4) map.setZoom(18.4);
     };
     map.on('load', framePark);
     window.setTimeout(framePark, 250);
-    let dragging = false;
-    const guide = (lngLat: maplibregl.LngLat) => {
-      const mapped = gpsToWorld(lngLat.lat, lngLat.lng, park);
+    map.on('click', (event) => {
+      const mapped = gpsToWorld(event.lngLat.lat, event.lngLat.lng, park);
       walkTo(mapped.x, mapped.y);
-    };
-    map.on('click', (event) => guide(event.lngLat));
-    map.on('mousedown', () => {
-      dragging = true;
     });
-    map.on('mousemove', (event) => {
-      if (dragging) guide(event.lngLat);
-    });
-    map.on('mouseup', () => {
-      dragging = false;
+    map.on('mousedown', (event) => {
+      if (!event.originalEvent.shiftKey) return;
+      const mapped = gpsToWorld(event.lngLat.lat, event.lngLat.lng, park);
+      walkTo(mapped.x, mapped.y);
     });
     const avatar = document.createElement('div');
     avatar.className = 'park-avatar';
@@ -91,18 +92,19 @@ export function ParkWorld() {
       map.remove();
       mapRef.current = null;
     };
-  }, [park, satellite, walkTo]);
+  }, [park, view, walkTo]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !geometry) return;
     const apply = () => {
-      paintGeometry(map, geometry, satellite);
-      paintScenery(map, geometry);
+      paintGeometry(map, geometry, view === 'aerial');
+      if (view === 'illustrated') paintScenery(map, geometry);
+      else clearScenery(map);
     };
     if (map.isStyleLoaded()) apply();
     else map.once('load', apply);
-  }, [geometry, satellite]);
+  }, [geometry, view]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -126,7 +128,7 @@ export function ParkWorld() {
         return new maplibregl.Marker({ element: el }).setLngLat([gps.lng, gps.lat]).addTo(map);
       });
     return () => markers.forEach((marker) => marker.remove());
-  }, [activities, park, satellite, approachActivity]);
+  }, [activities, park, view, approachActivity]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -141,7 +143,7 @@ export function ParkWorld() {
         return new maplibregl.Marker({ element: el }).setLngLat([person.lng, person.lat]).addTo(map);
       });
     return () => people.forEach((marker) => marker.remove());
-  }, [livePeople, park, satellite]);
+  }, [livePeople, park, view]);
 
   useEffect(() => {
     if (!park || !avatarRef.current) return;
@@ -181,16 +183,52 @@ export function ParkWorld() {
     return () => {
       marker.remove();
     };
-  }, [park, satellite, approachArcade]);
+  }, [park, view, approachArcade]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !geometry || view === 'earth') return;
+    const markers = geometry.features
+      .filter((feature) => feature.name && (feature.detail === 'statue' || feature.detail === 'fountain' || feature.detail === 'pavilion'))
+      .slice(0, 24)
+      .map((feature) => {
+        const point = featurePoint(feature);
+        if (!point) return null;
+        const el = document.createElement('button');
+        el.className = 'landmark-pin';
+        el.setAttribute('aria-label', feature.name ?? 'Landmark');
+        const tip = document.createElement('span');
+        tip.className = 'park-tip';
+        tip.textContent = feature.artist ? `${feature.name} · ${feature.artist}` : feature.name ?? 'Landmark';
+        el.appendChild(tip);
+        el.addEventListener('click', (event) => event.stopPropagation());
+        return new maplibregl.Marker({ element: el }).setLngLat(point).addTo(map);
+      })
+      .filter((marker): marker is maplibregl.Marker => Boolean(marker));
+    return () => markers.forEach((marker) => marker.remove());
+  }, [geometry, view, park]);
 
   return (
     <div className="relative h-full w-full">
-      <div ref={mountRef} className="h-full w-full" />
-      <div className="park-atmosphere" aria-hidden="true" />
+      {view === 'earth' && park ? (
+        <EarthTiles lat={park.lat} lng={park.lng} onAerial={() => setView('aerial')} />
+      ) : (
+        <div ref={mountRef} className="h-full w-full" />
+      )}
+      {view === 'illustrated' && <div className="park-atmosphere" aria-hidden="true" />}
+      <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-2">
+        {(['aerial', 'illustrated', 'earth'] as const).map((mode) => (
+          <button key={mode} className={`chip ${view === mode ? 'active' : ''}`} onClick={() => setView(mode)}>
+            {mode === 'aerial' ? 'Aerial Live' : mode === 'illustrated' ? 'Illustrated' : '3D Earth'}
+          </button>
+        ))}
+      </div>
       <div className="absolute right-3 top-16 z-10 flex flex-col gap-2">
-        <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => setSatellite((value) => !value)}>
-          {satellite ? 'ARPG Real-Map' : 'Satellite Overlay'}
-        </button>
+        {park && (
+          <a className="ghost-btn !px-3 !py-1 text-xs" href={googleEarthUrl(park.lat, park.lng)} target="_blank" rel="noreferrer">
+            Open in Google Earth
+          </a>
+        )}
         <button className="gold-btn !px-3 !py-1 text-xs" onClick={() => approachArcade()}>Arcade</button>
         {park && (
           <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => void toggleFavoritePark(park.id)}>
@@ -210,7 +248,13 @@ function arpgStyle(): maplibregl.StyleSpecification {
   };
 }
 
-function paintGeometry(map: maplibregl.Map, geometry: ParkGeometry, satellite: boolean) {
+function clearScenery(map: maplibregl.Map) {
+  const existing = (map as maplibregl.Map & { __scenery?: maplibregl.Marker[] }).__scenery ?? [];
+  existing.forEach((marker) => marker.remove());
+  (map as maplibregl.Map & { __scenery?: maplibregl.Marker[] }).__scenery = [];
+}
+
+function paintGeometry(map: maplibregl.Map, geometry: ParkGeometry, aerial: boolean) {
   const data = geometryToGeoJson(geometry);
   if (map.getSource('park')) {
     (map.getSource('park') as maplibregl.GeoJSONSource).setData(data);
@@ -223,28 +267,28 @@ function paintGeometry(map: maplibregl.Map, geometry: ParkGeometry, satellite: b
       type: 'fill',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'green'],
-      paint: { 'fill-color': '#3d9a55', 'fill-opacity': satellite ? 0.28 : 0.78 },
+      paint: { 'fill-color': '#3d9a55', 'fill-opacity': aerial ? 0 : 0.78 },
     },
     {
       id: 'park-boundary',
       type: 'fill',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'boundary'],
-      paint: { 'fill-color': '#4aa15c', 'fill-opacity': satellite ? 0.22 : 0.9 },
+      paint: { 'fill-color': '#4aa15c', 'fill-opacity': aerial ? 0 : 0.9 },
     },
     {
       id: 'park-edge',
       type: 'line',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'boundary'],
-      paint: { 'line-color': '#d8c48a', 'line-width': 5, 'line-opacity': satellite ? 0.25 : 0.55 },
+      paint: { 'line-color': '#d8c48a', 'line-width': aerial ? 2 : 5, 'line-opacity': aerial ? 0.35 : 0.55 },
     },
     {
       id: 'park-water',
       type: 'fill',
       source: 'park',
       filter: ['all', ['==', ['get', 'kind'], 'water'], ['==', ['geometry-type'], 'Polygon']],
-      paint: { 'fill-color': '#5eb8d4', 'fill-opacity': 0.86 },
+      paint: { 'fill-color': '#5eb8d4', 'fill-opacity': aerial ? 0.25 : 0.86 },
     },
     {
       id: 'park-path-edge',

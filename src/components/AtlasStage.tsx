@@ -4,7 +4,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { citiesForParks, parksInCity } from '../../shared/cities.ts';
 import { formatMiles } from '../../shared/location.ts';
 import { resolveStateQuery, stateByName, US_STATES } from '../../shared/states.ts';
-import { basemapStyle, type BasemapId } from '../lib/basemap.ts';
+import { basemapStyle, MAP_MAX_PITCH, MAP_MAX_ZOOM, type BasemapId } from '../lib/basemap.ts';
+import { googleEarthUrl } from '../../shared/earth.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 
 export function AtlasStage() {
@@ -40,6 +41,8 @@ export function AtlasStage() {
       style: basemapStyle(basemap),
       center: [-98.5, 39.8],
       zoom: 1.35,
+      maxZoom: MAP_MAX_ZOOM,
+      maxPitch: MAP_MAX_PITCH,
       attributionControl: { compact: true },
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
@@ -263,6 +266,7 @@ export function AtlasStage() {
               {favoriteParks.includes(preview.id) ? '♥ Favorite Park' : '♡ Favorite Park'}
             </button>
             <button className="gold-btn !px-3 !py-1 text-sm" onClick={() => enterPark(preview.slug)}>Enter Park →</button>
+            <a className="ghost-btn !px-3 !py-1 text-sm" href={googleEarthUrl(preview.lat, preview.lng)} target="_blank" rel="noreferrer">Open in Google Earth</a>
           </div>
         </div>
       )}

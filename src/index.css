@@ -114,7 +114,6 @@ button { cursor: pointer; }
 }
 
 .activity-beacon {
-  position: relative;
   width: 14px;
   height: 14px;
   border: 2px solid #f6f0e4;
@@ -141,7 +140,6 @@ button { cursor: pointer; }
 }
 
 .park-avatar {
-  position: relative;
   width: 54px;
   height: 68px;
   z-index: 4;
@@ -342,6 +340,32 @@ button { cursor: pointer; }
   background: radial-gradient(circle, #f2a0c0, #c45a78);
 }
 
+.landmark-pin {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid #f6f0e4;
+  background: #e0b85a;
+  box-shadow: 0 0 10px rgba(224, 184, 90, 0.8);
+}
+
+.landmark-pin:hover .park-tip,
+.landmark-pin:focus-visible .park-tip {
+  display: block;
+}
+
+.earth-setup {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  height: 100%;
+  padding: 2rem;
+  text-align: center;
+  background:
+    radial-gradient(700px 320px at 50% 20%, rgba(62, 207, 142, 0.16), transparent 55%),
+    #07140f;
+}
+
 .park-atmosphere {
   pointer-events: none;
   position: absolute;
@@ -460,6 +484,8 @@ button { cursor: pointer; }
   padding: 0.3rem 0.4rem;
   font-weight: 700;
 }
+
+.maplibregl-ctrl-bottom-right { margin-bottom: 72px; }
 
 .maplibregl-ctrl-attrib { font-size: 10px; }
 

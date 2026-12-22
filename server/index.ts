@@ -30,6 +30,7 @@ import {
 } from './auth';
 import { databaseKind, query, startDatabase } from './db';
 import { refreshSeededActivityWindows, seedIfEmpty } from './seed';
+import { mapsConfig, proxyGoogle3dTiles } from './maps';
 import { canReceiveChat } from './realtime';
 import { evaluateRewards, rewardShowcase } from './rewards';
 import { exchangeGoogleCode, googleConfigured, googleSetupMessage, usernameFromGoogle, verifyGoogleIdToken, type GoogleProfile } from './google';
@@ -108,6 +109,23 @@ async function requireUser(req: express.Request, res: express.Response): Promise
   }
   return user;
 }
+
+app.get('/api/config/maps', (_req, res) => {
+  res.json(mapsConfig());
+});
+
+app.get(/^\/api\/maps\/3dtiles\/(.+)$/, async (req, res) => {
+  if (!allowBurst(req, 'tiles', 180, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before loading more 3D tiles.' });
+    return;
+  }
+  try {
+    (req.params as { path?: string }).path = (req.params as Record<string, string>)[0];
+    await proxyGoogle3dTiles(req, res);
+  } catch {
+    if (!res.headersSent) res.status(502).json({ error: 'Google 3D Tiles is unavailable right now.' });
+  }
+});
 
 app.get('/api/health', async (_req, res) => {
   const users = await query<{ count: number }>('SELECT COUNT(*) as count FROM users');
