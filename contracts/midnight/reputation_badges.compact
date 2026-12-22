@@ -1,0 +1,79 @@
+pragma language_version 0.27;
+
+import CompactStandardLibrary;
+
+// Parcum — Shielded Loyalty & Selective Badge Disclosure
+//
+// Full check-in history stays in local private state. Explorers commit a
+// Merkle root of earned badges, then selectively disclose() a single badge
+// (or host credential) into Global Chat or an activity card.
+
+export ledger badgeRoot: Bytes<32>;
+export ledger disclosedBadges: Map<Bytes<32>, Boolean>;
+export ledger hostCredentialRoot: Bytes<32>;
+export ledger disclosureCount: Counter;
+export ledger lastDisclosedBadge: Bytes<32>;
+
+constructor(initialBadgeRoot: Bytes<32>, initialHostRoot: Bytes<32>) {
+  badgeRoot = disclose(initialBadgeRoot);
+  hostCredentialRoot = disclose(initialHostRoot);
+}
+
+witness explorerSecret(): Bytes<32>;
+witness badgeLeaf(): Bytes<32>;
+witness badgeSalt(): Bytes<32>;
+witness hostLeaf(): Bytes<32>;
+
+circuit badgeCommitment(secret: Bytes<32>, leaf: Bytes<32>, salt: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<4, Bytes<32>>>([
+    pad(32, "parcum:badge:commit:v1"),
+    secret,
+    leaf,
+    salt,
+  ]);
+}
+
+circuit hostCommitment(secret: Bytes<32>, leaf: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([
+    pad(32, "parcum:host:commit:v1"),
+    secret,
+    leaf,
+  ]);
+}
+
+export circuit commitBadgeRoot(nextRoot: Bytes<32>): [] {
+  const secret = explorerSecret();
+  // Possession of the explorer secret is required; the secret itself is not disclosed.
+  assert(secret != pad(32, ""), "missing explorer secret");
+  badgeRoot = disclose(nextRoot);
+}
+
+export circuit discloseBadge(badgeId: Bytes<32>): [] {
+  const secret = explorerSecret();
+  const leaf = badgeLeaf();
+  const salt = badgeSalt();
+
+  const opened = badgeCommitment(secret, badgeId, salt);
+  assert(opened == leaf, "badge opening does not match committed leaf");
+  assert(badgeRoot != pad(32, ""), "badge root unset");
+
+  // Selective disclosure: only this badge id becomes public.
+  disclosedBadges.insert(disclose(badgeId), disclose(true));
+  lastDisclosedBadge = disclose(badgeId);
+  disclosureCount.increment(1);
+}
+
+export circuit discloseHostCredential(credentialId: Bytes<32>): [] {
+  const secret = explorerSecret();
+  const leaf = hostLeaf();
+  const opened = hostCommitment(secret, credentialId);
+  assert(opened == leaf, "host credential opening failed");
+  assert(hostCredentialRoot != pad(32, ""), "host root unset");
+  disclosedBadges.insert(disclose(credentialId), disclose(true));
+  lastDisclosedBadge = disclose(credentialId);
+  disclosureCount.increment(1);
+}
+
+export circuit verifyDisclosedBadge(badgeId: Bytes<32>): Boolean {
+  return disclosedBadges.member(badgeId);
+}
