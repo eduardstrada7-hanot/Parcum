@@ -30,6 +30,7 @@ export function AtlasStage() {
   const exploreQuery = useParcumStore((s) => s.exploreQuery);
   const query = useParcumStore((s) => s.query);
   const setQuery = useParcumStore((s) => s.setQuery);
+  const authUser = useParcumStore((s) => s.authUser);
   const [basemap, setBasemap] = useState<BasemapId>('satellite');
   const [areaDirty, setAreaDirty] = useState(false);
 
@@ -139,7 +140,9 @@ export function AtlasStage() {
     if (!map) return;
     const place = () => {
       markersRef.current.forEach((marker) => marker.remove());
-      const source = parksInCity(nearbyParks.length ? nearbyParks : parks, useParcumStore.getState().selectedCity, useParcumStore.getState().activeState);
+      const source = useParcumStore.getState().authUser
+        ? parksInCity(nearbyParks.length ? nearbyParks : parks, useParcumStore.getState().selectedCity, useParcumStore.getState().activeState)
+        : [];
       markersRef.current = source.slice(0, 80).map((park, index) => {
         const count = activities.filter((activity) => activity.parkId === park.id).length;
         const el = document.createElement('button');
@@ -171,7 +174,7 @@ export function AtlasStage() {
       window.clearTimeout(stop);
       map.off('load', place);
     };
-  }, [nearbyParks, parks, activities, previewPark, basemap, selectedCity, activeState]);
+  }, [nearbyParks, parks, activities, previewPark, basemap, selectedCity, activeState, authUser]);
 
   const source = nearbyParks.length ? nearbyParks : [];
   const cities = citiesForParks(source, activeState);
@@ -181,7 +184,7 @@ export function AtlasStage() {
   return (
     <div className="relative h-full w-full">
       <div ref={mountRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-3">
+      {authUser && <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-3">
         <div className="panel pointer-events-auto w-full max-w-xl rounded-3xl p-3">
           {questLabel && <p className="display text-sm text-[var(--gold)]">{questLabel}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -243,8 +246,8 @@ export function AtlasStage() {
             </button>
           )}
         </div>
-      </div>
-      {(list.length > 0 || activeState) && (
+      </div>}
+      {authUser && (list.length > 0 || activeState) && (
         <div className="panel absolute bottom-24 left-3 z-10 max-h-[38vh] w-[min(92vw,320px)] overflow-auto rounded-3xl p-3">
           <p className="text-xs text-[var(--muted)]">{list.length ? `${list.length} real parks nearby` : 'No parks found in this state yet'}</p>
           {list.slice(0, 12).map((park) => (

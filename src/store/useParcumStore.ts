@@ -12,6 +12,7 @@ import { citiesForParks, parksInCity } from '../../shared/cities.ts';
 import { DEFAULT_AVATAR } from '../../shared/avatars.ts';
 import { normalizeGuestMemory } from '../../shared/guestMemory.ts';
 import { canJoinActivity, isActivityLive } from '../../shared/schedule.ts';
+import { primaryFavoritePark, welcomeBackMessage } from '../../shared/favorites.ts';
 import { withParkLandmarks } from '../../shared/landmarks.ts';
 import type {
   Activity,
@@ -144,6 +145,18 @@ interface ParcumState {
   markNotificationsRead: (id?: string) => Promise<void>;
   toggleFavoritePark: (parkId: string) => Promise<void>;
   openNotification: (note: AppNotification) => void;
+  parties: Array<{ id: string; name: string; hostId: string; members: Array<{ id: string; username: string | null; displayName: string }> }>;
+  partyInvites: Array<{ id: string; partyId: string; partyName: string; fromName: string; status: string }>;
+  partyMessages: Array<{ id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number }>;
+  activePartyId: string | null;
+  refreshParties: () => Promise<void>;
+  createParty: (name: string) => Promise<void>;
+  openParty: (partyId: string) => Promise<void>;
+  inviteToParty: (partyId: string, username: string) => Promise<void>;
+  respondPartyInvite: (partyId: string, inviteId: string, accept: boolean) => Promise<void>;
+  sendPartyMessage: (partyId: string, text: string, kind?: string) => Promise<void>;
+  leaveParty: (partyId: string) => Promise<void>;
+  enterFavoritePark: () => boolean;
   pendingArrival: { kind: 'activity' | 'arcade'; id?: string } | null;
   approachActivity: (id: string) => void;
   approachArcade: () => void;
@@ -244,6 +257,10 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   notifications: [],
   unreadNotifications: 0,
   pendingArrival: null,
+  parties: [],
+  partyInvites: [],
+  partyMessages: [],
+  activePartyId: null,
 
   boot: async () => {
     if (booted) return;
@@ -290,6 +307,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         await get().refreshLiveData();
         await get().refreshSocial();
         await get().refreshNotifications();
+        await get().refreshParties();
       } catch {
         // session optional
       }
@@ -314,6 +332,17 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
           const kept = get().explorers.filter((explorer) => explorer.parkId && !incoming.has(explorer.parkId));
           set({ explorers: [...data.explorers, ...kept] });
         }
+        if (data.type === 'party-message' && (payload as { message?: { id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number } }).message) {
+          const message = (payload as { message: { id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number } }).message;
+          if (message.partyId === get().activePartyId) {
+            set((state) => ({ partyMessages: state.partyMessages.some((item) => item.id === message.id) ? state.partyMessages : [...state.partyMessages, message] }));
+          }
+          void get().refreshParties();
+        }
+        if (data.type === 'party-invite') {
+          void get().refreshParties();
+          set({ toast: 'You have a party invite.', panel: 'chat' });
+        }
         if (data.type === 'chat' && data.chat) {
           const muted = data.chat.channel.startsWith('park:') && (get().muteParkChat || get().mutedParks.includes(data.chat.channel.slice(5)));
           if (!muted) set((state) => ({ chat: appendChat(state.chat, data.chat!) }));
@@ -335,7 +364,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     }
     const path = window.location.pathname.match(/^\/park\/([a-z0-9-]+)/i);
     if (path) get().enterPark(path[1]);
-    else void get().beginQuest();
+    else if (get().authUser && primaryFavoritePark(get().profile.favoriteParks, get().parks)) get().enterFavoritePark();
+    else if (get().authUser) void get().beginQuest();
+    else set({ stage: 'globe', cameraTarget: { lat: 20, lng: -30, zoom: 1.45, nonce: Date.now() } });
     const googleStatus = new URLSearchParams(window.location.search);
     if (googleStatus.get('google') === 'setup') {
       set({ toast: 'Google sign-in needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the app secrets.', panel: 'profile' });
@@ -579,10 +610,18 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
 
   continueAsGuest: async (nickname) => {
     try {
-      const result = await backend.guest(guestNickname(nickname ?? get().profile.name));
+      const chosenAvatar = get().profile.avatarId;
+      const chosenName = guestNickname(nickname ?? get().profile.name);
+      const result = await backend.guest(chosenName);
       get().applyUser(result.user);
+      if (result.user.avatarId !== chosenAvatar || result.user.displayName !== chosenName) {
+        const saved = await backend.updateProfile({ displayName: chosenName, avatarId: chosenAvatar });
+        get().applyUser(saved.user);
+      }
       void get().refreshNotifications();
-      set({ toast: `Continuing as ${result.user.displayName}` });
+      void get().refreshParties();
+      set({ toast: `Continuing as ${chosenName}` });
+      if (!get().enterFavoritePark()) void get().beginQuest();
       return true;
     } catch (error) {
       set({ authError: error instanceof Error ? error.message : 'Could not continue as a guest.' });
@@ -604,6 +643,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       const result = await backend.google(credential);
       get().applyUser(result.user);
       set({ toast: `Welcome, ${result.user.displayName}` });
+      if (!get().enterFavoritePark()) void get().beginQuest();
       return true;
     } catch (error) {
       set({ authError: error instanceof Error ? error.message : 'Google sign-in failed.' });
@@ -723,6 +763,80 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
     if (note.parkSlug) get().enterPark(note.parkSlug);
     if (note.activityId) get().selectActivity(note.activityId);
     set({ panel: note.activityId ? 'activity' : 'none' });
+  },
+
+  enterFavoritePark: () => {
+    const park = primaryFavoritePark(get().profile.favoriteParks, get().parks);
+    if (!park) return false;
+    set({ toast: welcomeBackMessage(park.name) });
+    get().enterPark(park.slug);
+    return true;
+  },
+
+  refreshParties: async () => {
+    if (!get().backendLive || !get().authUser) return;
+    try {
+      const result = await backend.parties();
+      set({ parties: result.parties, partyInvites: result.invites });
+    } catch {
+      // signed out
+    }
+  },
+
+  createParty: async (name) => {
+    try {
+      if (!get().authUser) await get().continueAsGuest(get().profile.name);
+      const result = await backend.createParty(name);
+      await get().refreshParties();
+      await get().openParty(result.party.id);
+    } catch (error) {
+      set({ toast: error instanceof Error ? error.message : 'Could not create the party.' });
+    }
+  },
+
+  openParty: async (partyId) => {
+    try {
+      const result = await backend.partyMessages(partyId);
+      set({ activePartyId: partyId, partyMessages: result.messages, panel: 'chat' });
+    } catch (error) {
+      set({ toast: error instanceof Error ? error.message : 'Could not open the party.' });
+    }
+  },
+
+  inviteToParty: async (partyId, username) => {
+    try {
+      await backend.inviteParty(partyId, username);
+      set({ toast: `Invite sent to @${username.replace(/^@/, '')}` });
+    } catch (error) {
+      set({ toast: error instanceof Error ? error.message : 'Could not send the invite.' });
+    }
+  },
+
+  respondPartyInvite: async (partyId, inviteId, accept) => {
+    try {
+      await backend.respondParty(partyId, inviteId, accept);
+      await get().refreshParties();
+      if (accept) await get().openParty(partyId);
+    } catch (error) {
+      set({ toast: error instanceof Error ? error.message : 'Could not answer the invite.' });
+    }
+  },
+
+  sendPartyMessage: async (partyId, text, kind = 'text') => {
+    if (!text.trim()) return;
+    try {
+      const result = await backend.sendPartyMessage(partyId, text, kind);
+      const message = result.message as { id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number };
+      set((state) => ({ partyMessages: state.partyMessages.some((item) => item.id === message.id) ? state.partyMessages : [...state.partyMessages, message] }));
+    } catch (error) {
+      set({ toast: error instanceof Error ? error.message : 'Could not send the party message.' });
+    }
+  },
+
+  leaveParty: async (partyId) => {
+    await backend.leaveParty(partyId);
+    set({ activePartyId: null, partyMessages: [] });
+    await get().refreshParties();
   },
 
   exploreQuery: async (raw) => {
@@ -865,6 +979,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       });
       get().applyUser(result.user);
       set({ toast: `Welcome, ${result.user.displayName}`, usernameSuggestions: [], panel: 'none' });
+      if (!get().enterFavoritePark()) void get().beginQuest();
       return true;
     } catch (error) {
       const suggestions = error instanceof Error ? (error as Error & { suggestions?: string[] }).suggestions ?? [] : [];
@@ -881,6 +996,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       const result = await backend.signin({ login, password });
       get().applyUser(result.user);
       set({ toast: `Signed in as ${result.user.displayName}` });
+      if (!get().enterFavoritePark()) void get().beginQuest();
       return true;
     } catch (error) {
       set({ authError: error instanceof Error ? error.message : 'Could not sign in.' });

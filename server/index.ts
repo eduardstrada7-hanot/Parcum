@@ -31,6 +31,7 @@ import {
 import { databaseKind, query, startDatabase } from './db';
 import { refreshSeededActivityWindows, seedIfEmpty } from './seed';
 import { mapsConfig, proxyGoogle3dTiles } from './maps';
+import { createParty, inviteToParty, leaveParty, listParties, partyMessages, postPartyMessage, respondToPartyInvite } from './parties';
 import { canReceiveChat } from './realtime';
 import { evaluateRewards, rewardShowcase } from './rewards';
 import { exchangeGoogleCode, googleConfigured, googleSetupMessage, usernameFromGoogle, verifyGoogleIdToken, type GoogleProfile } from './google';
@@ -1213,6 +1214,97 @@ app.post('/api/chat', async (req, res) => {
   }
   broadcastChat(message);
   res.json({ message });
+});
+
+app.get('/api/parties', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  res.json(await listParties(user.id));
+});
+
+app.post('/api/parties', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ party: await createParty(user, req.body?.name) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not create the party.' });
+  }
+});
+
+app.post('/api/parties/:id/invite', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    const invite = await inviteToParty(user, String(req.params.id), String(req.body?.username ?? ''));
+    const noteId = newId('note');
+    await query(
+      `INSERT INTO notifications (id, user_id, type, title, body, park_slug, activity_id, read, created_at)
+       VALUES ($1,$2,$3,$4,$5,NULL,NULL,0,$6)`,
+      [noteId, invite.toUserId, 'party', `Party invite: ${invite.partyName}`, `${user.displayName} invited you to ${invite.partyName}.`, Date.now()],
+    );
+    for (const client of sockets) {
+      if (client.userId === invite.toUserId) {
+        send(client.socket, {
+          type: 'party-invite',
+          invite: { id: invite.inviteId, partyId: req.params.id, partyName: invite.partyName, fromName: user.displayName },
+        });
+      }
+    }
+    res.json({ ok: true, inviteId: invite.inviteId });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not invite that explorer.' });
+  }
+});
+
+app.post('/api/parties/:id/respond', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    await respondToPartyInvite(user, String(req.params.id), String(req.body?.inviteId ?? ''), req.body?.accept !== false);
+    res.json(await listParties(user.id));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not answer that invite.' });
+  }
+});
+
+app.get('/api/parties/:id/messages', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ messages: await partyMessages(user.id, String(req.params.id)) });
+  } catch (error) {
+    res.status(403).json({ error: error instanceof Error ? error.message : 'Join the party to read this chat.' });
+  }
+});
+
+app.post('/api/parties/:id/messages', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    const kind = req.body?.kind === 'invite' || req.body?.kind === 'kudos' ? req.body.kind : 'text';
+    const result = await postPartyMessage(user, String(req.params.id), String(req.body?.text ?? ''), kind, req.body?.meta);
+    for (const client of sockets) {
+      if (client.userId && result.members.includes(client.userId)) {
+        send(client.socket, { type: 'party-message', message: result.message });
+      }
+    }
+    res.json({ message: result.message });
+  } catch (error) {
+    res.status(403).json({ error: error instanceof Error ? error.message : 'Could not send that party message.' });
+  }
+});
+
+app.post('/api/parties/:id/leave', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  await leaveParty(user.id, String(req.params.id));
+  res.json(await listParties(user.id));
 });
 
 app.get('/api/avatars', (_req, res) => {

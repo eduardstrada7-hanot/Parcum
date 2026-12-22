@@ -107,6 +107,15 @@ export const backend = {
     request<Record<string, unknown>>('/api/arcade/poker/start', { method: 'POST', body: JSON.stringify({ seats, buyIn }) }),
   pokerAction: (action: string, amount = 0) =>
     request<Record<string, unknown>>('/api/arcade/poker/action', { method: 'POST', body: JSON.stringify({ action, amount }) }),
+  parties: () => request<{ parties: Array<{ id: string; name: string; hostId: string; members: Array<{ id: string; username: string | null; displayName: string }> }>; invites: Array<{ id: string; partyId: string; partyName: string; fromName: string; status: string }> }>('/api/parties'),
+  createParty: (name: string) => request<{ party: { id: string; name: string } }>('/api/parties', { method: 'POST', body: JSON.stringify({ name }) }),
+  inviteParty: (partyId: string, username: string) => request<{ ok: boolean }>(`/api/parties/${encodeURIComponent(partyId)}/invite`, { method: 'POST', body: JSON.stringify({ username }) }),
+  respondParty: (partyId: string, inviteId: string, accept: boolean) =>
+    request<{ parties: unknown[]; invites: unknown[] }>(`/api/parties/${encodeURIComponent(partyId)}/respond`, { method: 'POST', body: JSON.stringify({ inviteId, accept }) }),
+  partyMessages: (partyId: string) => request<{ messages: Array<{ id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number }> }>(`/api/parties/${encodeURIComponent(partyId)}/messages`),
+  sendPartyMessage: (partyId: string, text: string, kind = 'text', meta?: Record<string, string>) =>
+    request<{ message: unknown }>(`/api/parties/${encodeURIComponent(partyId)}/messages`, { method: 'POST', body: JSON.stringify({ text, kind, meta }) }),
+  leaveParty: (partyId: string) => request<{ parties: unknown[]; invites: unknown[] }>(`/api/parties/${encodeURIComponent(partyId)}/leave`, { method: 'POST', body: '{}' }),
   geometry: (slug: string, bounds?: { south: number; west: number; north: number; east: number }) =>
     request<{ slug: string; source: string; features: unknown[] }>(
       `/api/parks/${encodeURIComponent(slug)}/geometry${bounds ? `?${new URLSearchParams({ south: String(bounds.south), west: String(bounds.west), north: String(bounds.north), east: String(bounds.east) })}` : ''}`,

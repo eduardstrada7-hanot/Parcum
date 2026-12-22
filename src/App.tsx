@@ -3,6 +3,8 @@ import { Bell, Map, MessageCircle, QrCode, Shield, UserRound } from 'lucide-reac
 import { levelFromXp } from '../shared/levels.ts';
 import { Arcade } from './components/Arcade.tsx';
 import { AtlasStage } from './components/AtlasStage.tsx';
+import { CharacterHud } from './components/CharacterHud.tsx';
+import { WelcomeGate } from './components/WelcomeGate.tsx';
 import { AvatarPortrait } from './components/AvatarPortrait.tsx';
 import { Joystick } from './components/Joystick.tsx';
 import { ParkWorld } from './components/ParkWorld.tsx';
@@ -143,13 +145,15 @@ export default function App() {
                 Recenter on Me
               </button>
             </div>
-            <div className="absolute bottom-24 left-3 md:bottom-8">
+            <div className="absolute bottom-24 right-16 md:bottom-8">
               <Joystick />
             </div>
           </div>
         )}
       </div>
 
+      <WelcomeGate />
+      <CharacterHud />
       {panel === 'chat' && <ChatPanel />}
       {panel === 'profile' && <ProfilePanel />}
       {panel === 'privacy' && <PrivacyPanel />}

@@ -63,6 +63,21 @@ export function ChatPanel() {
   const chat = useParcumStore((s) => s.chat);
   const channel = useParcumStore((s) => s.chatChannel);
   const setChatChannel = useParcumStore((s) => s.setChatChannel);
+  const parties = useParcumStore((s) => s.parties);
+  const partyInvites = useParcumStore((s) => s.partyInvites);
+  const partyMessages = useParcumStore((s) => s.partyMessages);
+  const activePartyId = useParcumStore((s) => s.activePartyId);
+  const refreshParties = useParcumStore((s) => s.refreshParties);
+  const createParty = useParcumStore((s) => s.createParty);
+  const openParty = useParcumStore((s) => s.openParty);
+  const inviteToParty = useParcumStore((s) => s.inviteToParty);
+  const respondPartyInvite = useParcumStore((s) => s.respondPartyInvite);
+  const sendPartyMessage = useParcumStore((s) => s.sendPartyMessage);
+  const leaveParty = useParcumStore((s) => s.leaveParty);
+  const [chatTab, setChatTab] = useState<'global' | 'private' | 'party' | 'park'>('global');
+  const [partyName, setPartyName] = useState('Sunday Park Hangout');
+  const [inviteName, setInviteName] = useState('');
+  const activeParty = parties.find((party) => party.id === activePartyId);
   const sendChat = useParcumStore((s) => s.sendChat);
   const sendKudos = useParcumStore((s) => s.sendKudos);
   const enterPark = useParcumStore((s) => s.enterPark);
@@ -75,33 +90,80 @@ export function ChatPanel() {
   const toggleParkChatMute = useParcumStore((s) => s.toggleParkChatMute);
   const [text, setText] = useState('');
   const parkMuted = Boolean(parkId && (muteParkChat || mutedParks.includes(parkId)));
-  const messages = chat.filter((message) => message.channel === channel && !(parkMuted && message.channel.startsWith('park:')));
+  const messages = chatTab === 'party'
+    ? []
+    : chat.filter((message) => message.channel === channel && !(parkMuted && message.channel.startsWith('park:')));
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [channel, messages.length]);
+  }, [channel, messages.length, partyMessages.length]);
+  useEffect(() => {
+    void refreshParties();
+  }, [refreshParties]);
 
   return (
-    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 flex flex-col rounded-3xl p-3 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[380px]">
+    <aside className="panel absolute inset-x-3 bottom-24 top-28 z-20 flex flex-col overflow-hidden rounded-3xl p-3 md:inset-auto md:right-4 md:top-24 md:h-[70vh] md:w-[420px]">
       <div className="mb-2 flex flex-wrap gap-2">
-        <button className={`chip ${channel === 'global' ? 'active' : ''}`} onClick={() => setChatChannel('global')}>
-          Global
-        </button>
+        <button className={`chip ${chatTab === 'global' ? 'active' : ''}`} onClick={() => { setChatTab('global'); setChatChannel('global'); }}>Global</button>
+        <button className={`chip ${chatTab === 'private' ? 'active' : ''}`} onClick={() => setChatTab('private')}>Private</button>
+        <button className={`chip ${chatTab === 'party' ? 'active' : ''}`} onClick={() => { setChatTab('party'); void refreshParties(); }}>Party</button>
         {parkId && (
-          <button
-            className={`chip ${channel === `park:${parkId}` ? 'active' : ''}`}
-            onClick={() => setChatChannel(`park:${parkId}`)}
-          >
-            Park
-          </button>
+          <button className={`chip ${chatTab === 'park' ? 'active' : ''}`} onClick={() => { setChatTab('park'); setChatChannel(`park:${parkId}`); }}>Park</button>
         )}
-        {friends.map((friend) => (
-          <button key={friend.id} className="chip" onClick={() => useParcumStore.getState().openDm(friend.id)}>
-            @{friend.username}
-          </button>
-        ))}
       </div>
+      {chatTab === 'private' && (
+        <div className="mb-2 flex flex-wrap gap-2">
+          {friends.map((friend) => (
+            <button key={friend.id} className={`chip ${channel.startsWith('dm:') ? 'active' : ''}`} onClick={() => useParcumStore.getState().openDm(friend.id)}>
+              @{friend.username}
+            </button>
+          ))}
+          {friends.length === 0 && <p className="text-xs text-[var(--muted)]">Add a friend by @username, or message someone in your park.</p>}
+        </div>
+      )}
+      {chatTab === 'party' && (
+        <div className="mb-2 grid gap-2">
+          {partyInvites.map((invite) => (
+            <div key={invite.id} className="rounded-2xl border border-[var(--line)] p-2 text-sm">
+              <p>{invite.fromName} invited you to {invite.partyName}</p>
+              <div className="mt-2 flex gap-2">
+                <button className="gold-btn !py-1 text-xs" onClick={() => void respondPartyInvite(invite.partyId, invite.id, true)}>Join Party</button>
+                <button className="ghost-btn !py-1 text-xs" onClick={() => void respondPartyInvite(invite.partyId, invite.id, false)}>Decline</button>
+              </div>
+            </div>
+          ))}
+          <div className="flex gap-2">
+            <input className="flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-1 text-sm" value={partyName} onChange={(e) => setPartyName(e.target.value)} />
+            <button className="gold-btn !px-3 !py-1 text-xs" onClick={() => void createParty(partyName)}>Create Party</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {parties.map((party) => (
+              <button key={party.id} className={`chip ${activePartyId === party.id ? 'active' : ''}`} onClick={() => void openParty(party.id)}>{party.name}</button>
+            ))}
+          </div>
+          {activeParty && (
+            <div className="rounded-2xl border border-[var(--line)] p-2">
+              <p className="text-xs text-[var(--muted)]">In the party: {activeParty.members.map((member) => member.displayName).join(', ')}</p>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {friends.map((friend) => (
+                  <button key={friend.id} className="chip" onClick={() => void inviteToParty(activeParty.id, friend.username)}>Invite @{friend.username}</button>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input className="flex-1 rounded-full border border-[var(--line)] bg-transparent px-3 py-1 text-sm" placeholder="@username" value={inviteName} onChange={(e) => setInviteName(e.target.value)} />
+                <button className="chip" onClick={() => void inviteToParty(activeParty.id, inviteName)}>Invite</button>
+                <button className="chip" onClick={() => void leaveParty(activeParty.id)}>Leave</button>
+              </div>
+              <div className="mt-2 max-h-40 space-y-1 overflow-auto">
+                {partyMessages.map((message) => (
+                  <p key={message.id} className="text-sm"><span className="text-[var(--gold)]">{message.authorName}: </span>{message.text}</p>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {parkId && (
         <button className="ghost-btn mb-2 w-full !py-1 text-sm" onClick={() => void toggleParkChatMute(parkId)}>
           {muteParkChat || mutedParks.includes(parkId) ? 'Turn park chat back on' : 'Mute park chat'}
@@ -154,7 +216,8 @@ export function ChatPanel() {
         className="mt-2 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          sendChat(text);
+          if (chatTab === 'party' && activePartyId) void sendPartyMessage(activePartyId, text);
+          else sendChat(text);
           setText('');
         }}
       >
@@ -168,9 +231,16 @@ export function ChatPanel() {
           Send
         </button>
       </form>
-      <button className="ghost-btn mt-2" onClick={() => sendKudos('the park circle')}>
-        Send kudos
-      </button>
+      {chatTab !== 'party' && (
+        <button className="ghost-btn mt-2" onClick={() => sendKudos('the park circle')}>
+          Send kudos
+        </button>
+      )}
+      {chatTab === 'party' && activePartyId && (
+        <button className="ghost-btn mt-2" onClick={() => void sendPartyMessage(activePartyId, 'Park invite from the party', 'invite')}>
+          Share a park invite
+        </button>
+      )}
       <FriendsBlock />
     </aside>
   );

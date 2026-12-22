@@ -354,6 +354,16 @@ button { cursor: pointer; }
   display: block;
 }
 
+.hud-hover {
+  display: inline-flex;
+  animation: hud-bob 2.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 10px rgba(243, 212, 138, 0.55));
+}
+
+@keyframes hud-bob {
+  50% { transform: translateY(-6px); }
+}
+
 .earth-setup {
   display: grid;
   place-items: center;
