@@ -119,7 +119,7 @@ export function GlobeStage() {
     scene.add(atmosphere);
 
     const beaconGeo = new THREE.SphereGeometry(0.012, 10, 10);
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xf3d48a });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
     for (const park of catalogParks()) {
       const beacon = new THREE.Mesh(beaconGeo, beaconMat);
       beacon.position.copy(placeOnGlobe(park.lat, park.lng, 1.025));

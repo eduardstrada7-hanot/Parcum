@@ -16,7 +16,7 @@ export async function parkQrDataUrl(slug: string, origin?: string): Promise<stri
   return QRCode.toDataURL(parkWebUrl(slug, origin), {
     margin: 1,
     width: 512,
-    color: { dark: '#0b1c16', light: '#f4efe4' },
+    color: { dark: '#0b1120', light: '#f8fafc' },
   });
 }
 
@@ -24,7 +24,7 @@ export async function parkQrSvg(slug: string, origin?: string): Promise<string> 
   return QRCode.toString(parkWebUrl(slug, origin), {
     type: 'svg',
     margin: 1,
-    color: { dark: '#0b1c16', light: '#f4efe4' },
+    color: { dark: '#0b1120', light: '#f8fafc' },
   });
 }
 

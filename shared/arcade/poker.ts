@@ -120,7 +120,7 @@ export function evaluateBest(cards: Card[]): HandScore {
 }
 
 export type PokerStreet = 'preflop' | 'flop' | 'turn' | 'river' | 'showdown';
-export type PokerAction = 'fold' | 'check' | 'call' | 'bet' | 'raise';
+export type PokerAction = 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin';
 
 export interface PokerPlayer {
   id: string;
@@ -308,6 +308,17 @@ export function applyPokerAction(hand: PokerHand, action: PokerAction, amount = 
     pay(player, toCall);
     player.acted = true;
     hand.log.push(`${player.name} calls.`);
+  } else if (action === 'allin') {
+    pay(player, player.stack);
+    if (player.bet > hand.currentBet) {
+      hand.minRaise = Math.max(hand.minRaise, player.bet - hand.currentBet);
+      hand.currentBet = player.bet;
+      for (const other of hand.players) {
+        if (other !== player && !other.folded) other.acted = false;
+      }
+    }
+    player.acted = true;
+    hand.log.push(`${player.name} goes all-in for ${player.bet}.`);
   } else {
     const raiseTo = Math.max(hand.currentBet + hand.minRaise, Math.floor(amount) || hand.currentBet + hand.minRaise);
     const need = raiseTo - player.bet;
@@ -352,6 +363,26 @@ export function playNpcTurns(hand: PokerHand): PokerHand {
     guard += 1;
   }
   return hand;
+}
+
+export function handStrengthLabel(hole: Card[], community: Card[]): string {
+  if (hole.length < 2) return 'Waiting for cards';
+  if (community.length < 3) {
+    if (hole[0].rank === hole[1].rank) return 'Pocket pair';
+    if (hole[0].suit === hole[1].suit) return 'Suited cards';
+    if (Math.abs(hole[0].rank - hole[1].rank) === 1) return 'Connected cards';
+    return Math.max(hole[0].rank, hole[1].rank) >= 12 ? 'High cards' : 'Unpaired cards';
+  }
+  const cards = [...hole, ...community];
+  if (cards.length >= 5) {
+    const made = evaluateBest(cards).name;
+    const suits = new Map<string, number>();
+    for (const card of cards) suits.set(card.suit, (suits.get(card.suit) ?? 0) + 1);
+    const flushDraw = [...suits.values()].some((count) => count === 4) && made !== 'Flush' && made !== 'Straight Flush' && made !== 'Royal Flush';
+    if (flushDraw && made !== 'Full House' && made !== 'Four of a Kind') return `${made} · Flush Draw`;
+    return made;
+  }
+  return 'Building a hand';
 }
 
 export function publicPokerHand(hand: PokerHand) {

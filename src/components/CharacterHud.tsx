@@ -33,7 +33,7 @@ export function CharacterHud() {
       {open && (
         <div className="mt-2">
           <div className="h-2 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full bg-[var(--gold)]" style={{ width: `${Math.round(level.progress * 100)}%` }} />
+            <div className="h-full bg-[var(--emerald)]" style={{ width: `${Math.round(level.progress * 100)}%` }} />
           </div>
           <div className="mt-2 grid grid-cols-2 gap-1 text-[11px] text-[var(--muted)]">
             <p>Badges {profile.badges.length}</p>

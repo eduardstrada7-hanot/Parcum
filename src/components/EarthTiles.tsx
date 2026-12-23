@@ -36,7 +36,7 @@ export function EarthTiles({ lat, lng, onAerial }: { lat: number; lng: number; o
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#07140f');
+      scene.background = new THREE.Color('#060913');
       const camera = new THREE.PerspectiveCamera(55, mount.clientWidth / mount.clientHeight, 1, 16000000);
       const tiles = new TilesRenderer('/api/maps/3dtiles/root.json');
       const controls = new GlobeControls(scene, camera, renderer.domElement, tiles);

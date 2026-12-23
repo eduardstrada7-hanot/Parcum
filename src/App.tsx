@@ -5,6 +5,7 @@ import { Arcade } from './components/Arcade.tsx';
 import { AtlasStage } from './components/AtlasStage.tsx';
 import { CharacterHud } from './components/CharacterHud.tsx';
 import { WelcomeGate } from './components/WelcomeGate.tsx';
+import { VolunteerPanel } from './components/VolunteerPanel.tsx';
 import { AvatarPortrait } from './components/AvatarPortrait.tsx';
 import { Joystick } from './components/Joystick.tsx';
 import { ParkWorld } from './components/ParkWorld.tsx';
@@ -120,7 +121,7 @@ export default function App() {
               <Bell size={16} />
               {unreadNotifications > 0 && <span className="notify-badge">{unreadNotifications}</span>}
             </button>
-            <button className="gold-btn inline-flex items-center gap-2 !px-3 !py-1 text-sm" onClick={() => setPanel('profile')}>
+            <button className="emerald-btn inline-flex items-center gap-2 !px-3 !py-1 text-sm" onClick={() => setPanel('profile')}>
               <AvatarPortrait id={profile.avatarId} size={22} />
               {authUser ? `${authUser.displayName} · ${authUser.guest ? 'Guest · ' : ''}Lv ${level.level} · ${profile.xp} XP` : 'Sign Up / Sign In'}
             </button>
@@ -134,15 +135,18 @@ export default function App() {
           <div className="relative h-full w-full">
             <ParkWorld />
             <div className="absolute left-3 top-3 z-10 flex flex-col gap-2">
-              <button className="gold-btn inline-flex items-center gap-2 !px-4 !py-2 text-sm" onClick={() => void enableGps()}>
+              <button className="emerald-btn inline-flex items-center gap-2 !px-4 !py-2 text-sm" onClick={() => void enableGps()}>
                 {walkMode === 'gps' && <span className="live-dot" />}
                 {walkMode === 'gps' ? 'Live GPS Active' : "I'm in the park — Use GPS"}
               </button>
-              <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => useParcumStore.setState({ walkMode: 'sim', gpsStatus: 'Walk preview' })}>
+              <button className="ghost-btn park-ctrl !px-3 !py-1 text-xs" onClick={() => useParcumStore.setState({ walkMode: 'sim', gpsStatus: 'Walk preview' })}>
                 {walkMode === 'gps' ? 'Walk preview' : 'Simulate walk'}
               </button>
-              <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => recenterOnMe()}>
+              <button className="ghost-btn park-ctrl !px-3 !py-1 text-xs" onClick={() => recenterOnMe()}>
                 Recenter on Me
+              </button>
+              <button className="emerald-btn !px-3 !py-1 text-xs" onClick={() => setPanel('volunteer')}>
+                Volunteer in the Park
               </button>
             </div>
             <div className="absolute bottom-24 right-16 md:bottom-8">
@@ -162,6 +166,7 @@ export default function App() {
       {panel === 'activity' && <ActivityPanel />}
       {panel === 'create' && <CreatePanel />}
       {panel === 'arcade' && stage === 'park' && <Arcade />}
+      {panel === 'volunteer' && <VolunteerPanel />}
       {panel === 'notifications' && (
         <aside className="panel absolute right-3 top-16 z-40 w-[min(92vw,340px)] rounded-3xl p-3">
           <div className="flex items-center justify-between">
@@ -202,7 +207,7 @@ export default function App() {
           <button className="ghost-btn flex flex-col items-center !px-2 !py-1 text-[10px]" onClick={() => setPanel(panel === 'qr' ? 'none' : 'qr')}>
             <QrCode size={16} /> QR Code
           </button>
-          <button className="gold-btn !px-3 !py-2 text-xs" onClick={() => setPanel('create')}>
+          <button className="emerald-btn !px-3 !py-2 text-xs" onClick={() => setPanel('create')}>
             + Create Activity
           </button>
         </nav>

@@ -7,6 +7,7 @@ export const ACTIVITY_INTERESTS = [
   'Nature',
   'Social',
   'Wellness',
+  'Volunteering',
   'Arcade',
 ] as const;
 

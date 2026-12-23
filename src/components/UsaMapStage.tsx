@@ -166,7 +166,7 @@ export function UsaMapStage() {
             </defs>
             <rect width="100" height="80" fill="url(#usaGlow)" />
             <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
-              <path d={US_PATH} fill="#164833" stroke="#e0b85a" strokeWidth={0.35 / zoom} opacity="0.95" />
+              <path d={US_PATH} fill="#064e3b" stroke="#34d399" strokeWidth={0.35 / zoom} opacity="0.95" />
               {clusters.map((cluster, index) => {
                 const projected = projectUsa(cluster.lat, cluster.lng);
                 const spread = selectedCity || zoom >= 3.1
@@ -194,8 +194,8 @@ export function UsaMapStage() {
                       enterPark(park.slug);
                     }}
                   >
-                    <circle r={cluster.kind === 'city' ? 2.3 : 1.5} fill="#f3d48a" opacity="0.22" />
-                    <circle r={cluster.kind === 'city' ? 1.15 : 0.75} fill="#f3d48a" />
+                    <circle r={cluster.kind === 'city' ? 2.3 : 1.5} fill="#22d3ee" opacity="0.22" />
+                    <circle r={cluster.kind === 'city' ? 1.15 : 0.75} fill="#22d3ee" />
                     {showLabel && (
                       <text y={labelY} textAnchor="middle" fontSize="1.45" fill="#f6f0e4">
                         {cluster.kind === 'city' ? cluster.label : park.name}

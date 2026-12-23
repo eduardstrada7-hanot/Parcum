@@ -14,9 +14,9 @@ import { useParcumStore } from '../store/useParcumStore.ts';
 type ParkView = 'aerial' | 'illustrated' | 'earth';
 
 const TREE_COLORS: Record<string, string> = {
-  oak: '#2f7a3a',
-  maple: '#c45a28',
-  evergreen: '#1d5a38',
+  oak: '#16a34a',
+  maple: '#f59e0b',
+  evergreen: '#047857',
 };
 
 export function ParkWorld() {
@@ -34,6 +34,7 @@ export function ParkWorld() {
   const walkTo = useParcumStore((s) => s.walkTo);
   const approachActivity = useParcumStore((s) => s.approachActivity);
   const approachArcade = useParcumStore((s) => s.approachArcade);
+  const setPanel = useParcumStore((s) => s.setPanel);
   const avatarId = useParcumStore((s) => s.profile.avatarId);
   const playerName = useParcumStore((s) => s.profile.name);
   const toggleFavoritePark = useParcumStore((s) => s.toggleFavoritePark);
@@ -218,18 +219,19 @@ export function ParkWorld() {
       {view === 'illustrated' && <div className="park-atmosphere" aria-hidden="true" />}
       <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-2">
         {(['aerial', 'illustrated', 'earth'] as const).map((mode) => (
-          <button key={mode} className={`chip ${view === mode ? 'active' : ''}`} onClick={() => setView(mode)}>
+          <button key={mode} className={`chip park-ctrl ${view === mode ? 'active' : ''}`} onClick={() => setView(mode)}>
             {mode === 'aerial' ? 'Aerial Live' : mode === 'illustrated' ? 'Illustrated' : '3D Earth'}
           </button>
         ))}
       </div>
       <div className="absolute right-3 top-16 z-10 flex flex-col gap-2">
         {park && (
-          <a className="ghost-btn !px-3 !py-1 text-xs" href={googleEarthUrl(park.lat, park.lng)} target="_blank" rel="noreferrer">
+          <a className="ghost-btn park-ctrl !px-3 !py-1 text-xs" href={googleEarthUrl(park.lat, park.lng)} target="_blank" rel="noreferrer">
             Open in Google Earth
           </a>
         )}
         <button className="gold-btn !px-3 !py-1 text-xs" onClick={() => approachArcade()}>Arcade</button>
+        <button className="emerald-btn !px-3 !py-1 text-xs" onClick={() => setPanel('volunteer')}>Volunteer</button>
         {park && (
           <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => void toggleFavoritePark(park.id)}>
             {favoriteParks.includes(park.id) ? '♥ Favorite Park' : '♡ Favorite Park'}
@@ -244,7 +246,7 @@ function arpgStyle(): maplibregl.StyleSpecification {
   return {
     version: 8,
     sources: {},
-    layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#2a4a32' } }],
+    layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#166534' } }],
   };
 }
 
@@ -267,60 +269,65 @@ function paintGeometry(map: maplibregl.Map, geometry: ParkGeometry, aerial: bool
       type: 'fill',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'green'],
-      paint: { 'fill-color': '#3d9a55', 'fill-opacity': aerial ? 0 : 0.78 },
+      paint: { 'fill-color': '#22c55e', 'fill-opacity': aerial ? 0 : 0.72 },
     },
     {
       id: 'park-boundary',
       type: 'fill',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'boundary'],
-      paint: { 'fill-color': '#4aa15c', 'fill-opacity': aerial ? 0 : 0.9 },
+      paint: { 'fill-color': '#16a34a', 'fill-opacity': aerial ? 0 : 0.88 },
     },
     {
       id: 'park-edge',
       type: 'line',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'boundary'],
-      paint: { 'line-color': '#d8c48a', 'line-width': aerial ? 2 : 5, 'line-opacity': aerial ? 0.35 : 0.55 },
+      paint: { 'line-color': '#e2e8f0', 'line-width': aerial ? 2 : 5, 'line-opacity': aerial ? 0 : 0.55 },
     },
     {
       id: 'park-water',
       type: 'fill',
       source: 'park',
       filter: ['all', ['==', ['get', 'kind'], 'water'], ['==', ['geometry-type'], 'Polygon']],
-      paint: { 'fill-color': '#5eb8d4', 'fill-opacity': aerial ? 0.25 : 0.86 },
+      paint: { 'fill-color': '#38bdf8', 'fill-opacity': aerial ? 0 : 0.88 },
     },
     {
       id: 'park-path-edge',
       type: 'line',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'path'],
-      paint: { 'line-color': '#c4a46a', 'line-width': 8, 'line-opacity': 0.9 },
+      paint: { 'line-color': '#cbd5e1', 'line-width': 8, 'line-opacity': aerial ? 0 : 0.9 },
     },
     {
       id: 'park-paths',
       type: 'line',
       source: 'park',
       filter: ['==', ['get', 'kind'], 'path'],
-      paint: { 'line-color': '#f4e6bc', 'line-width': 5, 'line-opacity': 0.98 },
+      paint: { 'line-color': '#f8fafc', 'line-width': 5, 'line-opacity': aerial ? 0 : 0.98 },
     },
     {
       id: 'park-streams',
       type: 'line',
       source: 'park',
       filter: ['all', ['==', ['get', 'kind'], 'water'], ['==', ['geometry-type'], 'LineString']],
-      paint: { 'line-color': '#7ec8e8', 'line-width': 3 },
+      paint: { 'line-color': '#7dd3fc', 'line-width': 3, 'line-opacity': aerial ? 0 : 1 },
     },
     {
       id: 'park-fountains',
       type: 'circle',
       source: 'park',
       filter: ['all', ['==', ['get', 'kind'], 'water'], ['==', ['geometry-type'], 'Point']],
-      paint: { 'circle-radius': 11, 'circle-color': '#9fe7ff', 'circle-stroke-color': '#f3d48a', 'circle-stroke-width': 2, 'circle-blur': 0.15 },
+      paint: { 'circle-radius': 11, 'circle-color': '#7dd3fc', 'circle-stroke-color': '#e0f2fe', 'circle-stroke-width': 2, 'circle-blur': 0.15, 'circle-opacity': aerial ? 0 : 1 },
     },
   ];
   for (const layer of layers) {
     if (!map.getLayer(layer.id)) map.addLayer(layer);
+    else if (layer.paint) {
+      for (const [key, value] of Object.entries(layer.paint)) {
+        map.setPaintProperty(layer.id, key, value);
+      }
+    }
   }
 }
 

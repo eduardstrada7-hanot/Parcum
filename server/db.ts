@@ -55,6 +55,7 @@ export async function startDatabase(): Promise<void> {
     if (published) throw new Error('DATABASE_URL is not set');
     mkdirSync('data', { recursive: true });
     sqlite = new DatabaseSync('data/parcum.db');
+    sqlite.exec('PRAGMA busy_timeout = 5000');
   }
   const files = readdirSync('migrations').filter((file) => file.endsWith('.sql')).sort();
   await exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)');

@@ -7,6 +7,7 @@ export const ACTIVITY_CATEGORIES = [
   'Nature',
   'Social',
   'Wellness',
+  'Volunteering',
 ] as const;
 
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
@@ -86,7 +87,7 @@ export interface Explorer {
   guest: boolean;
 }
 
-export type ChatKind = 'text' | 'kudos' | 'badge' | 'invite' | 'system';
+export type ChatKind = 'text' | 'kudos' | 'badge' | 'invite' | 'system' | 'announcement';
 
 export interface ChatMessage {
   id: string;
@@ -121,5 +122,19 @@ export interface BadgeDef {
   name: string;
   description: string;
   goal?: number;
-  track?: 'hosted' | 'privateHosted' | 'hostedCheckins' | 'checkins' | 'parks' | 'socialCheckins' | 'zkCheckins' | 'kudos';
+  track?:
+    | 'hosted'
+    | 'privateHosted'
+    | 'hostedCheckins'
+    | 'checkins'
+    | 'parks'
+    | 'socialCheckins'
+    | 'zkCheckins'
+    | 'kudos'
+    | 'volunteerSessions'
+    | 'volunteerPoints'
+    | 'arcadeWins'
+    | 'arcadePlays';
+  rarity?: 'common' | 'rare' | 'epic' | 'legendary';
+  xp?: number;
 }
