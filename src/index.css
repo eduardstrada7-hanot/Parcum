@@ -449,6 +449,37 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   text-align: center;
 }
 
+.chess-beacon {
+  border: 1px solid rgba(251, 191, 36, 0.7);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #fde68a;
+  padding: 0.2rem 0.55rem;
+  font-size: 11px;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.45);
+}
+
+.chess-shell {
+  background:
+    radial-gradient(800px 400px at 18% 0%, rgba(34, 211, 238, 0.14), transparent 50%),
+    radial-gradient(700px 360px at 90% 8%, rgba(16, 185, 129, 0.14), transparent 46%),
+    rgba(6, 9, 19, 0.96);
+}
+
+.chess-stage {
+  height: min(62vh, 560px);
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #060913;
+}
+
+.chess-canvas, .chess-canvas canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .arcade-beacon {
   border: 1px solid rgba(34, 211, 238, 0.55);
   border-radius: 999px;

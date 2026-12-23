@@ -21,6 +21,8 @@ export const BADGES: BadgeDef[] = [
   { id: 'park-steward', name: 'Park Steward', description: 'Log your first park volunteering session.', goal: 1, track: 'volunteerSessions', rarity: 'rare', xp: 150 },
   { id: 'green-guardian', name: 'Green Guardian', description: 'Earn 200 volunteer points in the parks.', goal: 200, track: 'volunteerPoints', rarity: 'epic', xp: 80 },
   { id: 'earth-champion', name: 'Earth Champion', description: 'Earn 500 volunteer points in the parks.', goal: 500, track: 'volunteerPoints', rarity: 'legendary', xp: 120 },
+  { id: 'park-tactician', name: 'Park Tactician', description: 'Win a 3D Park Chess match.', goal: 1, track: 'chessWins', rarity: 'rare', xp: 60 },
+  { id: 'chess-grandmaster', name: 'Chess Grandmaster', description: 'Win 10 Park Chess matches.', goal: 10, track: 'chessWins', rarity: 'legendary', xp: 140 },
 ];
 
 export function badgeById(id: string): BadgeDef | undefined {
@@ -40,6 +42,7 @@ export interface RewardStats {
   volunteerPoints: number;
   arcadeWins: number;
   arcadePlays: number;
+  chessWins: number;
 }
 
 export function badgeProgress(badge: BadgeDef, stats: RewardStats): { current: number; goal: number } {

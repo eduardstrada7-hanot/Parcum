@@ -121,6 +121,15 @@ export const backend = {
   volunteer: () => request<{ points: number; hours: number; rank: string | null; logs: Array<{ id: string; parkId: string; parkName: string; taskType: string; hours: number; points: number; createdAt: number }> }>('/api/volunteer'),
   logVolunteer: (body: { parkId: string; parkName: string; taskType: string; hours: number }) =>
     request<{ stats: { points: number; hours: number; rank: string | null; logs: Array<{ id: string; parkName: string; taskType: string; hours: number; points: number }> }; points: number; user: AuthUser }>('/api/volunteer', { method: 'POST', body: JSON.stringify(body) }),
+  chessLobby: () => request<{ rating: { elo: number; wins: number; losses: number; draws: number; win_streak: number; powers_used: number }; tables: Array<{ id: string; hostId: string; hostName: string; parkName: string | null; mode: string; challengeUsername: string | null }> }>('/api/chess/lobby'),
+  chessLeaderboard: () => request<{ leaders: Array<{ rank: number; userId: string; name: string; username: string | null; elo: number; wins: number; losses: number; draws: number; streak: number; you: boolean }>; you: { rank: number; elo: number; wins: number; losses: number; draws: number; streak: number } | null }>('/api/chess/leaderboard'),
+  chessAiStart: (body: Record<string, unknown>) => request<{ match: unknown }>('/api/chess/ai/start', { method: 'POST', body: JSON.stringify(body) }),
+  chessMove: (id: string, body: Record<string, unknown>) => request<{ match: unknown; last: unknown }>(`/api/chess/matches/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify(body) }),
+  chessResign: (id: string) => request<{ match: unknown }>(`/api/chess/matches/${encodeURIComponent(id)}/resign`, { method: 'POST', body: '{}' }),
+  chessRematch: (id: string) => request<{ match: unknown }>(`/api/chess/matches/${encodeURIComponent(id)}/rematch`, { method: 'POST', body: '{}' }),
+  chessCreateTable: (body: Record<string, unknown>) => request<{ id: string }>('/api/chess/tables', { method: 'POST', body: JSON.stringify(body) }),
+  chessJoinTable: (id: string) => request<{ match: unknown }>(`/api/chess/tables/${encodeURIComponent(id)}/join`, { method: 'POST', body: '{}' }),
+  chessMatch: (id: string) => request<{ match: unknown }>(`/api/chess/matches/${encodeURIComponent(id)}`),
   geometry: (slug: string, bounds?: { south: number; west: number; north: number; east: number }) =>
     request<{ slug: string; source: string; features: unknown[] }>(
       `/api/parks/${encodeURIComponent(slug)}/geometry${bounds ? `?${new URLSearchParams({ south: String(bounds.south), west: String(bounds.west), north: String(bounds.north), east: String(bounds.east) })}` : ''}`,

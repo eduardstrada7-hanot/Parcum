@@ -27,6 +27,7 @@ describe('rewards catalog', () => {
       volunteerPoints: 0,
       arcadeWins: 0,
       arcadePlays: 0,
+      chessWins: 0,
     })).toEqual({ current: 1, goal: 3 });
   });
 });

@@ -39,6 +39,19 @@ import { fetchOsmMap, geometryFromOsmXml, parksFromOsmXml } from './osm';
 import { queryOverpass } from './overpass';
 import { sponsorFinalizedTransaction } from './sponsor';
 import { actArcadePoker, arcadeStatus, playArcadeRoulette, playArcadeSlots, refillArcade, startArcadePoker } from './arcade';
+import {
+  chessLeaderboard,
+  chessLobby,
+  createChessTable,
+  getMatch,
+  joinChessTable,
+  parseChessMove,
+  playMatchMove,
+  rematch,
+  resignMatch,
+  setChessBroadcaster,
+  startAiMatch,
+} from './chess';
 import { setChatBroadcaster, volunteerRanksFor, withVolunteerMeta } from './announce';
 import { logVolunteerSession, volunteerStats } from './volunteer';
 import { volunteerRank } from '../shared/volunteer';
@@ -1437,6 +1450,93 @@ app.post('/api/arcade/poker/action', async (req, res) => {
   }
 });
 
+app.get('/api/chess/lobby', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  res.json(await chessLobby(user));
+});
+
+app.get('/api/chess/leaderboard', async (req, res) => {
+  const user = await userFromRequest(req);
+  res.json(await chessLeaderboard(user?.id ?? null));
+});
+
+app.get('/api/chess/matches/:id', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ match: await getMatch(user, String(req.params.id)) });
+  } catch (error) {
+    res.status(404).json({ error: error instanceof Error ? error.message : 'Match not found.' });
+  }
+});
+
+app.post('/api/chess/ai/start', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ match: await startAiMatch(user, req.body ?? {}) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not start chess.' });
+  }
+});
+
+app.post('/api/chess/matches/:id/move', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'chess', 80, 60_000)) {
+    res.status(429).json({ error: 'The chess table needs a short pause.' });
+    return;
+  }
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json(await playMatchMove(user, String(req.params.id), parseChessMove(req.body)));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not play that move.' });
+  }
+});
+
+app.post('/api/chess/matches/:id/resign', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ match: await resignMatch(user, String(req.params.id)) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not resign.' });
+  }
+});
+
+app.post('/api/chess/matches/:id/rematch', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ match: await rematch(user, String(req.params.id)) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not start a rematch.' });
+  }
+});
+
+app.post('/api/chess/tables', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  res.json(await createChessTable(user, req.body ?? {}));
+});
+
+app.post('/api/chess/tables/:id/join', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    res.json({ match: await joinChessTable(user, String(req.params.id)) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not join that table.' });
+  }
+});
+
 app.get('/api/explorers', (req, res) => {
   const parkId = typeof req.query.parkId === 'string' ? req.query.parkId : null;
   res.json(parkId ? explorers.filter((item) => item.parkId === parkId) : explorers);
@@ -1478,6 +1578,11 @@ function broadcastChat(message: ChatMessage) {
 }
 
 setChatBroadcaster(broadcastChat);
+setChessBroadcaster((userIds, payload) => {
+  for (const client of sockets) {
+    if (!userIds.length || (client.userId && userIds.includes(client.userId))) send(client.socket, payload);
+  }
+});
 
 function broadcastActivity(activity: ReturnType<typeof mapActivity>) {
   const safe = { ...activity, inviteCode: undefined };

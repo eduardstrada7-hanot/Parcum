@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Bell, Map, MessageCircle, QrCode, Shield, UserRound } from 'lucide-react';
 import { levelFromXp } from '../shared/levels.ts';
 import { Arcade } from './components/Arcade.tsx';
+import { ChessArena } from './components/ChessArena.tsx';
 import { AtlasStage } from './components/AtlasStage.tsx';
 import { CharacterHud } from './components/CharacterHud.tsx';
 import { WelcomeGate } from './components/WelcomeGate.tsx';
@@ -166,6 +167,7 @@ export default function App() {
       {panel === 'activity' && <ActivityPanel />}
       {panel === 'create' && <CreatePanel />}
       {panel === 'arcade' && stage === 'park' && <Arcade />}
+      {panel === 'chess' && stage === 'park' && <ChessArena />}
       {panel === 'volunteer' && <VolunteerPanel />}
       {panel === 'notifications' && (
         <aside className="panel absolute right-3 top-16 z-40 w-[min(92vw,340px)] rounded-3xl p-3">

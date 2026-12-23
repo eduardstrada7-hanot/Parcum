@@ -34,6 +34,7 @@ export function ParkWorld() {
   const walkTo = useParcumStore((s) => s.walkTo);
   const approachActivity = useParcumStore((s) => s.approachActivity);
   const approachArcade = useParcumStore((s) => s.approachArcade);
+  const approachChess = useParcumStore((s) => s.approachChess);
   const setPanel = useParcumStore((s) => s.setPanel);
   const avatarId = useParcumStore((s) => s.profile.avatarId);
   const playerName = useParcumStore((s) => s.profile.name);
@@ -188,6 +189,24 @@ export function ParkWorld() {
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !park) return;
+    const chess = worldToGps(WORLD_WIDTH / 2 - 90, WORLD_HEIGHT / 2 + 55, park);
+    const el = document.createElement('button');
+    el.className = 'chess-beacon';
+    el.setAttribute('aria-label', 'Play Chess');
+    el.textContent = 'Play Chess';
+    el.addEventListener('click', (event) => {
+      event.stopPropagation();
+      approachChess();
+    });
+    const marker = new maplibregl.Marker({ element: el }).setLngLat([chess.lng, chess.lat]).addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [park, view, approachChess]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !geometry || view === 'earth') return;
     const markers = geometry.features
       .filter((feature) => feature.name && (feature.detail === 'statue' || feature.detail === 'fountain' || feature.detail === 'pavilion'))
@@ -231,6 +250,7 @@ export function ParkWorld() {
           </a>
         )}
         <button className="gold-btn !px-3 !py-1 text-xs" onClick={() => approachArcade()}>Arcade</button>
+        <button className="emerald-btn !px-3 !py-1 text-xs" onClick={() => approachChess()}>Play Chess</button>
         <button className="emerald-btn !px-3 !py-1 text-xs" onClick={() => setPanel('volunteer')}>Volunteer</button>
         {park && (
           <button className="ghost-btn !px-3 !py-1 text-xs" onClick={() => void toggleFavoritePark(park.id)}>
