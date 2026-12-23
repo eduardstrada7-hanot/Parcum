@@ -25,6 +25,7 @@ export async function loadRewardStats(userId: string): Promise<RewardStats> {
     'SELECT volunteer_points, arcade_wins, arcade_plays FROM users WHERE id = $1',
     [userId],
   );
+  const chess = await query<{ wins: number }>('SELECT wins FROM chess_ratings WHERE user_id = $1', [userId]);
   return {
     hosted: Number(hosted[0]?.count ?? 0),
     privateHosted: Number(privateHosted[0]?.count ?? 0),
@@ -38,6 +39,7 @@ export async function loadRewardStats(userId: string): Promise<RewardStats> {
     volunteerPoints: Number(volunteer[0]?.volunteer_points ?? 0),
     arcadeWins: Number(volunteer[0]?.arcade_wins ?? 0),
     arcadePlays: Number(volunteer[0]?.arcade_plays ?? 0),
+    chessWins: Number(chess[0]?.wins ?? 0),
   };
 }
 

@@ -23,6 +23,20 @@ function ChatAuthor({ name, rank }: { name: string; rank?: string }) {
   );
 }
 
+function ChessProfileCard() {
+  const [stats, setStats] = useState<{ rank: number; elo: number; wins: number; losses: number; draws: number; streak: number } | null>(null);
+  useEffect(() => {
+    void backend.chessLeaderboard().then((data) => setStats(data.you)).catch(() => undefined);
+  }, []);
+  return (
+    <div className="mt-4 rounded-2xl border border-[var(--line)] p-3">
+      <h4 className="text-sm text-[var(--gold-2)]">Park Chess</h4>
+      <p className="mt-1 text-sm">ELO {stats?.elo ?? 1200} · Rank #{stats?.rank ?? '—'}</p>
+      <p className="text-xs text-[var(--muted)]">{stats?.wins ?? 0} wins · {stats?.losses ?? 0} losses · {stats?.draws ?? 0} draws · streak {stats?.streak ?? 0}</p>
+    </div>
+  );
+}
+
 function VolunteerProfileCard() {
   const setPanel = useParcumStore((s) => s.setPanel);
   const authUser = useParcumStore((s) => s.authUser);
@@ -532,6 +546,7 @@ export function ProfilePanel() {
         </label>
       </div>
       <VolunteerProfileCard />
+      <ChessProfileCard />
       <h4 className="mt-4 text-sm text-[var(--gold-2)]">Badges & Achievements</h4>
       <p className="mt-1 text-xs text-[var(--muted)]">Trophy case</p>
       <div className="mt-2 grid gap-2">

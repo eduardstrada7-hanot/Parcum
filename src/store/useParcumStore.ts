@@ -32,7 +32,7 @@ import { backupIdentityWithPasskey } from '../lib/midnight/identity.ts';
 import type { MidnightConnection, ZkProofBundle } from '../lib/midnight/types.ts';
 
 export type Stage = 'globe' | 'usa' | 'park';
-export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 'scan' | 'activity' | 'arcade' | 'notifications' | 'volunteer';
+export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 'scan' | 'activity' | 'arcade' | 'notifications' | 'volunteer' | 'chess';
 
 interface ParcumState {
   stage: Stage;
@@ -157,9 +157,12 @@ interface ParcumState {
   sendPartyMessage: (partyId: string, text: string, kind?: string) => Promise<void>;
   leaveParty: (partyId: string) => Promise<void>;
   enterFavoritePark: () => boolean;
-  pendingArrival: { kind: 'activity' | 'arcade'; id?: string } | null;
+  pendingArrival: { kind: 'activity' | 'arcade' | 'chess'; id?: string } | null;
   approachActivity: (id: string) => void;
   approachArcade: () => void;
+  approachChess: () => void;
+  chessMatch: unknown;
+  setChessMatch: (match: unknown) => void;
   liveActivities: () => Activity[];
 }
 
@@ -257,6 +260,7 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
   notifications: [],
   unreadNotifications: 0,
   pendingArrival: null,
+  chessMatch: null,
   parties: [],
   partyInvites: [],
   partyMessages: [],
@@ -342,6 +346,9 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
         if (data.type === 'party-invite') {
           void get().refreshParties();
           set({ toast: 'You have a party invite.', panel: 'chat' });
+        }
+        if (data.type === 'chess' && (payload as { match?: unknown }).match) {
+          set({ chessMatch: (payload as { match: unknown }).match });
         }
         if (data.type === 'chat' && data.chat) {
           const muted = data.chat.channel.startsWith('park:') && (get().muteParkChat || get().mutedParks.includes(data.chat.channel.slice(5)));
@@ -501,6 +508,18 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       return;
     }
     set({ pendingArrival: { kind: 'arcade' }, target: arcade, walkMode: 'sim', panel: 'none' });
+  },
+
+  setChessMatch: (match) => set({ chessMatch: match }),
+
+  approachChess: () => {
+    const chess = { x: WORLD_WIDTH / 2 - 90, y: WORLD_HEIGHT / 2 + 55 };
+    const dist = Math.hypot(chess.x - get().player.x, chess.y - get().player.y);
+    if (dist <= 16) {
+      set({ panel: 'chess', pendingArrival: null });
+      return;
+    }
+    set({ pendingArrival: { kind: 'chess' }, target: chess, walkMode: 'sim', panel: 'none' });
   },
 
   applyUser: (user: AuthUser) => {
@@ -1280,9 +1299,12 @@ export const useParcumStore = create<ParcumState>((set, get) => ({
       if (pending) {
         const goal = pending.kind === 'arcade'
           ? { x: WORLD_WIDTH / 2 + 70, y: WORLD_HEIGHT / 2 - 40 }
-          : get().activities.find((activity) => activity.id === pending.id);
+          : pending.kind === 'chess'
+            ? { x: WORLD_WIDTH / 2 - 90, y: WORLD_HEIGHT / 2 + 55 }
+            : get().activities.find((activity) => activity.id === pending.id);
         if (goal && Math.hypot(goal.x - get().player.x, goal.y - get().player.y) <= 16) {
           if (pending.kind === 'arcade') set({ pendingArrival: null, target: null, panel: 'arcade' });
+          else if (pending.kind === 'chess') set({ pendingArrival: null, target: null, panel: 'chess' });
           else if (pending.id) {
             set({ pendingArrival: null, target: null });
             get().selectActivity(pending.id);

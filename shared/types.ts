@@ -134,7 +134,8 @@ export interface BadgeDef {
     | 'volunteerSessions'
     | 'volunteerPoints'
     | 'arcadeWins'
-    | 'arcadePlays';
+    | 'arcadePlays'
+    | 'chessWins';
   rarity?: 'common' | 'rare' | 'epic' | 'legendary';
   xp?: number;
 }
