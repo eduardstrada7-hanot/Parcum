@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { cardLabel, handStrengthLabel, type Card } from '../../shared/arcade/poker.ts';
+import { handStrengthLabel, type Card } from '../../shared/arcade/poker.ts';
 import { ROULETTE_WHEEL, rouletteColor, roulettePocketAngle, type RouletteBet, type RouletteBetKind } from '../../shared/arcade/roulette.ts';
 import { SLOT_PAYTABLE, SLOT_SYMBOLS, type SlotGrid, type SlotSymbolId } from '../../shared/arcade/slots.ts';
 import { arcadeMuted, arcadeSounds, setArcadeMuted } from '../lib/arcadeAudio.ts';
 import { backend } from '../lib/backend.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
+import { CasinoCard, CasinoChip, ChipStack, SlotGlyph } from './casino/CasinoVisuals.tsx';
 
 type Game = 'lobby' | 'slots' | 'roulette' | 'poker';
 
-const SYMBOL = Object.fromEntries(SLOT_SYMBOLS.map((symbol) => [symbol.id, symbol]));
 const REEL_STRIP: SlotSymbolId[] = [...SLOT_SYMBOLS, ...SLOT_SYMBOLS, ...SLOT_SYMBOLS].map((symbol) => symbol.id);
 
 export function Arcade() {
@@ -131,6 +131,7 @@ function SlotsGame({ chips, onResult, onSpin }: { chips: number; onResult: (chip
   const [stopping, setStopping] = useState<number[]>([]);
   const [paytable, setPaytable] = useState(false);
   const [wins, setWins] = useState<number[]>([]);
+  const [payout, setPayout] = useState(0);
   const [auto, setAuto] = useState(false);
   const autoRef = useRef(false);
   autoRef.current = auto;
@@ -139,7 +140,8 @@ function SlotsGame({ chips, onResult, onSpin }: { chips: number; onResult: (chip
     if (spinning) return;
     setSpinning(true);
     setStopping([]);
-    setWins([]);
+      setWins([]);
+      setPayout(0);
     onSpin();
     arcadeSounds.reelClick();
     const click = window.setInterval(() => arcadeSounds.reelClick(), 140);
@@ -155,6 +157,7 @@ function SlotsGame({ chips, onResult, onSpin }: { chips: number; onResult: (chip
       setGrid(nextGrid);
       const winLines = ((result.wins as Array<{ line: number }>) ?? []).map((win) => win.line);
       setWins(winLines);
+      setPayout(Number(result.payout) || 0);
       setSpinning(false);
       if (Number(result.payout) > 0) arcadeSounds.winFanfare();
       onResult(Number(result.chips), Number(result.xp), Number(result.payout) > 0 ? `Slots paid ${result.payout} chips.` : 'No payline this spin. +XP for playing.');
@@ -167,35 +170,49 @@ function SlotsGame({ chips, onResult, onSpin }: { chips: number; onResult: (chip
   };
 
   return (
-    <div className={`arcade-machine mt-4 ${wins.length ? 'win-burst' : ''}`}>
-      <div className="flex items-center justify-between">
-        <h3 className="display text-2xl">Neon Park Slots</h3>
-        <button className="chip" onClick={() => setPaytable((value) => !value)}>Paytable</button>
+    <div className={`slot-machine mt-4 ${wins.length ? 'win-burst' : ''}`}>
+      <div className="slot-marquee" aria-hidden="true">
+        {Array.from({ length: 18 }, (_, index) => <i key={index} style={{ animationDelay: `${index * 0.08}s` }} />)}
       </div>
-      <div className={`slot-cabinet mt-3 ${wins.length && !spinning ? 'payline-glow' : ''}`}>
-        {[0, 1, 2].map((col) => (
-          <div key={col} className={`slot-reel ${spinning && !stopping.includes(col) ? 'spinning' : ''} ${stopping.includes(col) ? 'stopping' : ''}`}>
-            <div className="slot-strip">
-              {(spinning && !stopping.includes(col) ? REEL_STRIP : [grid[0][col], grid[1][col], grid[2][col]]).map((symbol, index) => (
-                <div key={`${col}-${index}-${symbol}`} className={`slot-cell ${wins.length && !spinning ? 'lit' : ''}`}>
-                  {SYMBOL[symbol as SlotSymbolId]?.glyph ?? symbol}
-                </div>
-              ))}
+      <div className="flex items-center justify-between px-3 pt-3">
+        <h3 className="display text-2xl">Monte Carlo Slots</h3>
+        <button className="slot-paytable" onClick={() => setPaytable((value) => !value)}>Paytable</button>
+      </div>
+      <div className="slot-leds">
+        <span>BALANCE <b>{chips}</b></span>
+        <span>BET <b>{bet}</b></span>
+        <span>WIN <b>{payout > 0 ? payout : '—'}</b></span>
+      </div>
+      <div className={`slot-window ${wins.length && !spinning ? 'payline-glow' : ''}`}>
+        <div className="slot-glass" />
+        <div className={`slot-cabinet ${wins.length && !spinning ? 'payline-glow' : ''}`}>
+          {[0, 1, 2].map((col) => (
+            <div key={col} className={`slot-reel ${spinning && !stopping.includes(col) ? 'spinning' : ''} ${stopping.includes(col) ? 'stopping' : ''}`}>
+              <div className="slot-strip">
+                {(spinning && !stopping.includes(col) ? REEL_STRIP : [grid[0][col], grid[1][col], grid[2][col]]).map((symbol, index) => (
+                  <div key={`${col}-${index}-${symbol}`} className={`slot-cell ${wins.length && !spinning ? 'lit' : ''}`}>
+                    <SlotGlyph id={symbol as SlotSymbolId} lit={wins.length > 0 && !spinning} />
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="slot-controls">
         {[10, 25, 50].map((value) => (
-          <button key={value} className={`chip ${bet === value ? 'active' : ''}`} onClick={() => setBet(value)}>{value}</button>
+          <button key={value} className="chip-pick" onClick={() => setBet(value)}>
+            <CasinoChip amount={value} size={36} />
+          </button>
         ))}
         <button className={`chip ${auto ? 'active' : ''}`} onClick={() => setAuto((value) => !value)}>Auto-spin</button>
-        <button className="gold-btn" onClick={() => void spin()} disabled={spinning || chips < bet}>Spin</button>
+        <button className={`slot-spin ${spinning ? 'pulled' : ''}`} onClick={() => void spin()} disabled={spinning || chips < bet}>SPIN</button>
+        <span className={`slot-handle ${spinning ? 'pulled' : ''}`} aria-hidden="true" />
       </div>
       {paytable && (
-        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        <div className="mt-3 grid grid-cols-2 gap-2 px-3 pb-3 text-sm">
           {SLOT_SYMBOLS.map((symbol) => (
-            <p key={symbol.id}>{symbol.glyph} {symbol.name} · {SLOT_PAYTABLE[symbol.id]}x line</p>
+            <p key={symbol.id} className="flex items-center gap-2"><SlotGlyph id={symbol.id} /> {symbol.name} · {SLOT_PAYTABLE[symbol.id]}x</p>
           ))}
         </div>
       )}
@@ -217,45 +234,99 @@ function RouletteGame({ chips, onResult }: { chips: number; onResult: (chips: nu
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const cx = 170;
-    const cy = 170;
-    ctx.clearRect(0, 0, 340, 340);
+    const cx = 210;
+    const cy = 210;
+    ctx.clearRect(0, 0, 420, 420);
+    const wood = ctx.createRadialGradient(cx - 30, cy - 40, 40, cx, cy, 200);
+    wood.addColorStop(0, '#8a5a32');
+    wood.addColorStop(0.55, '#5c3317');
+    wood.addColorStop(1, '#2a160c');
     ctx.beginPath();
-    ctx.arc(cx, cy, 158, 0, Math.PI * 2);
-    ctx.fillStyle = '#111827';
+    ctx.arc(cx, cy, 200, 0, Math.PI * 2);
+    ctx.fillStyle = wood;
     ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 186, 0, Math.PI * 2);
+    ctx.strokeStyle = '#d6b36a';
+    ctx.lineWidth = 10;
+    ctx.stroke();
     ROULETTE_WHEEL.forEach((n, index) => {
       const start = angle + (index / 37) * Math.PI * 2;
       const end = angle + ((index + 1) / 37) * Math.PI * 2;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, 148, start, end);
-      ctx.fillStyle = rouletteColor(n) === 'green' ? '#047857' : rouletteColor(n) === 'red' ? '#be123c' : '#0f172a';
+      ctx.arc(cx, cy, 168, start, end);
+      ctx.closePath();
+      ctx.fillStyle = rouletteColor(n) === 'green' ? '#0f7a45' : rouletteColor(n) === 'red' ? '#9f1239' : '#111827';
       ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(start) * 78, cy + Math.sin(start) * 78);
+      ctx.lineTo(cx + Math.cos(start) * 168, cy + Math.sin(start) * 168);
+      ctx.strokeStyle = '#e8c872';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((start + end) / 2);
       ctx.fillStyle = '#f8fafc';
-      ctx.font = '10px sans-serif';
-      ctx.fillText(String(n), 118, 3);
+      ctx.font = 'bold 11px Georgia, serif';
+      ctx.fillText(String(n), 132, 4);
       ctx.restore();
     });
+    for (let i = 0; i < 8; i += 1) {
+      const a = angle * 0.2 + (i / 8) * Math.PI * 2;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * 176, cy + Math.sin(a) * 176);
+      ctx.rotate(a);
+      ctx.fillStyle = '#f5e6b8';
+      ctx.beginPath();
+      ctx.moveTo(0, -5);
+      ctx.lineTo(4, 0);
+      ctx.lineTo(0, 5);
+      ctx.lineTo(-4, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    const turret = ctx.createRadialGradient(cx - 8, cy - 10, 6, cx, cy, 62);
+    turret.addColorStop(0, '#fff4cc');
+    turret.addColorStop(0.45, '#d4a84b');
+    turret.addColorStop(1, '#7a5416');
     ctx.beginPath();
-    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
-    ctx.fillStyle = '#060913';
+    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+    ctx.fillStyle = turret;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(251,191,36,0.55)';
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.strokeStyle = '#f8e7b0';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-46, 0);
+    ctx.lineTo(46, 0);
+    ctx.moveTo(0, -46);
+    ctx.lineTo(0, 46);
     ctx.stroke();
-    const radius = 128 - drop * 28;
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+    ctx.fillStyle = '#f6e7b2';
+    ctx.fill();
+    const bounce = drop > 0.85 ? Math.sin(drop * 28) * 4 : 0;
+    const radius = 176 - drop * 58 + bounce;
     const bx = cx + Math.cos(ball) * radius;
     const by = cy + Math.sin(ball) * radius;
     ctx.beginPath();
-    ctx.arc(bx, by, 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fafc';
-    ctx.shadowColor = '#f8fafc';
-    ctx.shadowBlur = 8;
+    ctx.ellipse(bx + 3, by + 5, 8, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fill();
-    ctx.shadowBlur = 0;
+    const ivory = ctx.createRadialGradient(bx - 2, by - 3, 1, bx, by, 8);
+    ivory.addColorStop(0, '#ffffff');
+    ivory.addColorStop(1, '#e7d7b1');
+    ctx.beginPath();
+    ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = ivory;
+    ctx.fill();
   };
 
   useEffect(() => {
@@ -284,7 +355,7 @@ function RouletteGame({ chips, onResult }: { chips: number; onResult: (chips: nu
         const t = Math.min(1, (now - start) / 2800);
         const ease = 1 - (1 - t) ** 3;
         const drop = t > 0.72 ? (t - 0.72) / 0.28 : 0;
-        const wheelTurns = Math.PI * 10;
+        const wheelTurns = Math.PI * 10 + 0.85;
         draw(ease * wheelTurns, pocket + wheelTurns * ease - ease * Math.PI * 14, drop);
         if (t < 1) requestAnimationFrame(animate);
         else {
@@ -309,8 +380,8 @@ function RouletteGame({ chips, onResult }: { chips: number; onResult: (chips: nu
   return (
     <div className={`arcade-machine mt-4 ${result !== null && !spinning ? 'win-burst' : ''}`}>
       <h3 className="display text-2xl">European Roulette</h3>
-      <div className="mt-2 grid items-start gap-3 lg:grid-cols-[340px_1fr]">
-      <canvas ref={canvasRef} width={340} height={340} className="mx-auto" />
+      <div className="mt-2 grid items-start gap-3 lg:grid-cols-[420px_1fr]">
+      <canvas ref={canvasRef} width={420} height={420} className="roulette-wheel mx-auto" />
       <div>
       {result !== null && <p className="text-center text-[var(--gold-2)]">Last result: {result} {rouletteColor(result)}</p>}
       <div className="mt-2 flex flex-wrap justify-center gap-1">
@@ -319,26 +390,29 @@ function RouletteGame({ chips, onResult }: { chips: number; onResult: (chips: nu
         ))}
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        {[5, 10, 25].map((value) => (
-          <button key={value} className={`chip ${stake === value ? 'active' : ''}`} onClick={() => setStake(value)}>{value}</button>
+        {[5, 10, 25, 100].map((value) => (
+          <button key={value} className={`chip-pick ${stake === value ? 'active' : ''}`} onClick={() => setStake(value)}>
+            <CasinoChip amount={value} size={38} />
+          </button>
         ))}
         <button className="chip" onClick={() => setBets([])}>Clear</button>
         <button className="chip" onClick={() => setBets(lastBets)} disabled={!lastBets.length}>Rebet</button>
         <button className="gold-btn" onClick={() => void spin()} disabled={spinning || total === 0 || total > chips}>Spin wheel</button>
       </div>
-      <div className="roulette-felt mt-3 grid grid-cols-6 gap-1 p-2">
-        <button className="roulette-num green col-span-6" onClick={() => place('straight', 0)}>
+      <div className="roulette-rail mt-3">
+      <div className="roulette-felt grid grid-cols-6 gap-1 p-3">
+        <button className={`roulette-num green col-span-6 ${result === 0 ? 'dolly' : ''}`} onClick={() => place('straight', 0)}>
           0
-          {stacked('straight', 0) > 0 && <span className="chip-stack">{stacked('straight', 0)}</span>}
+          {stacked('straight', 0) > 0 && <span className="felt-chips"><ChipStack amount={stacked('straight', 0)} size={28} /></span>}
         </button>
         {Array.from({ length: 36 }, (_, i) => i + 1).map((n) => (
-          <button key={n} className={`roulette-num ${rouletteColor(n)}`} onClick={() => place('straight', n)}>
+          <button key={n} className={`roulette-num ${rouletteColor(n)} ${result === n ? 'dolly' : ''}`} onClick={() => place('straight', n)}>
             {n}
-            {stacked('straight', n) > 0 && <span className="chip-stack">{stacked('straight', n)}</span>}
+            {stacked('straight', n) > 0 && <span className="felt-chips"><ChipStack amount={stacked('straight', n)} size={26} /></span>}
           </button>
         ))}
       </div>
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="mt-2 flex flex-wrap gap-2 px-2 pb-2">
         {([
           ['red', 'Red'],
           ['black', 'Black'],
@@ -350,11 +424,12 @@ function RouletteGame({ chips, onResult }: { chips: number; onResult: (chips: nu
           ['dozen2', '2nd 12'],
           ['dozen3', '3rd 12'],
         ] as Array<[RouletteBetKind, string]>).map(([kind, label]) => (
-          <button key={kind} className="chip relative" onClick={() => place(kind)}>
+          <button key={kind} className="roulette-outside" onClick={() => place(kind)}>
             {label}
-            {stacked(kind) > 0 && <span className="chip-stack">{stacked(kind)}</span>}
+            {stacked(kind) > 0 && <span className="felt-chips"><ChipStack amount={stacked(kind)} size={26} /></span>}
           </button>
         ))}
+      </div>
       </div>
       <p className="mt-2 text-xs text-[var(--muted)]">On the table: {total} chips across {bets.length} bets.</p>
       </div>
@@ -408,55 +483,51 @@ function PokerGame({ chips, onResult }: { chips: number; onResult: (chips: numbe
         <button className={`chip ${seats === 3 ? 'active' : ''}`} onClick={() => setSeats(3)}>3-Seat</button>
         <button className="gold-btn" onClick={() => void start()} disabled={chips < 80}>Deal · 80 chips</button>
       </div>
+      {hand && street !== 'showdown' && (
+        <div className="poker-actions mt-3 flex flex-wrap gap-2">
+          <button className="ghost-btn" onClick={() => void act('fold')}>Fold</button>
+          <button className="ghost-btn" onClick={() => void act('check')} disabled={toCall > 0}>Check</button>
+          <button className="ghost-btn" onClick={() => void act('call')} disabled={toCall === 0}>Call</button>
+          <button className="gold-btn" onClick={() => void act('raise', raiseTo)}>Raise {raiseTo}</button>
+          <button className="gold-btn" onClick={() => void act('allin')}>All-In</button>
+          <button className="chip" onClick={() => setRaiseTo(Math.max(10, Math.floor(pot / 2) || 10))}>1/2 Pot</button>
+          <button className="chip" onClick={() => setRaiseTo(Math.max(10, pot || 20))}>Pot</button>
+        </div>
+      )}
       {hand && (
-        <div className="poker-table mt-3 rounded-[40px] p-4">
+        <div className="poker-rail mt-3">
+        <div className="poker-table">
+          <div className="poker-spotlight" />
           <p className="text-sm text-[var(--gold-2)]">Pot {pot} · Blinds 5/10 · {street}</p>
-          <div className="mx-auto mt-2 h-3 w-24 rounded-full bg-[var(--gold)]/80 shadow-[0_4px_0_#b45309]" title="Pot chips" />
+          <div className="poker-pot"><ChipStack amount={Math.max(pot, 1)} size={32} /><span className="dealer-puck">DEALER</span></div>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
-            {community.map((card, index) => <PlayingCard key={index} card={card} />)}
+            {community.map((card, index) => <CasinoCard key={index} card={card} />)}
           </div>
           {you && street !== 'showdown' && <p className="mt-2 text-center text-sm text-[var(--cyan)]">Hand strength: {strength}</p>}
-          <div className="mt-3 grid gap-2 md:grid-cols-3">
-            {players.map((player) => (
+          <div className="poker-seats">
+            {players.map((player, index) => (
               <div
                 key={player.id}
-                className={`poker-seat rounded-2xl border border-[var(--line)] p-2 ${Number(hand.toAct) === players.indexOf(player) && street !== 'showdown' ? 'active-turn' : ''} ${street === 'showdown' && player.handName ? 'winner' : ''}`}
+                className={`poker-seat ${Number(hand.toAct) === index && street !== 'showdown' ? 'active-turn' : ''} ${street === 'showdown' && player.handName ? 'winner' : ''}`}
               >
                 <p className="text-sm">{player.name} · {player.stack} {player.folded ? '· folded' : ''}</p>
-                <div className="mt-1 flex gap-1">
-                  {player.hole.length ? player.hole.map((card, index) => <PlayingCard key={index} card={card} />) : <><span className="playing-card back">◆</span><span className="playing-card back">◆</span></>}
+                <div className="mt-1 flex justify-center gap-1">
+                  {player.hole.length ? player.hole.map((card, cardIndex) => <CasinoCard key={cardIndex} card={card} />) : <><CasinoCard faceDown /><CasinoCard faceDown /></>}
                 </div>
+                <div className="mt-2 flex justify-center"><ChipStack amount={Math.max(player.bet, player.stack > 0 ? 5 : 0)} size={28} /></div>
                 {player.handName && <p className="text-xs text-[var(--leaf)]">{player.handName}</p>}
               </div>
             ))}
           </div>
           {street !== 'showdown' && (
-            <div className="mt-3 grid gap-2">
-              <div className="flex flex-wrap gap-2">
-                <button className="ghost-btn" onClick={() => void act('fold')}>Fold</button>
-                <button className="ghost-btn" onClick={() => void act('check')} disabled={toCall > 0}>Check</button>
-                <button className="ghost-btn" onClick={() => void act('call')} disabled={toCall === 0}>Call</button>
-                <button className="gold-btn" onClick={() => void act('raise', raiseTo)}>Raise {raiseTo}</button>
-                <button className="gold-btn" onClick={() => void act('allin')}>All-In</button>
-              </div>
-              <input type="range" min={10} max={Math.max(20, you?.stack ?? 80)} value={raiseTo} onChange={(e) => setRaiseTo(Number(e.target.value))} />
-              <div className="flex flex-wrap gap-2">
-                <button className="chip" onClick={() => setRaiseTo(Math.max(10, Math.floor(pot / 2) || 10))}>1/2 Pot</button>
-                <button className="chip" onClick={() => setRaiseTo(Math.max(10, pot || 20))}>Pot</button>
-                <button className="chip" onClick={() => setRaiseTo(you?.stack ?? 80)}>All-In</button>
-              </div>
-            </div>
+            <input className="mt-3 w-full" type="range" min={10} max={Math.max(20, you?.stack ?? 80)} value={raiseTo} onChange={(e) => setRaiseTo(Number(e.target.value))} />
           )}
           <p className="mt-2 text-xs text-[var(--muted)]">{((hand.log as string[]) ?? []).join(' ')}</p>
+        </div>
         </div>
       )}
     </div>
   );
-}
-
-function PlayingCard({ card }: { card: Card }) {
-  const red = card.suit === 'h' || card.suit === 'd';
-  return <span className={`playing-card ${red ? 'red' : ''}`}>{cardLabel(card)}</span>;
 }
 
 function wait(ms: number) {

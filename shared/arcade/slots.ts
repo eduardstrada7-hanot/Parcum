@@ -1,13 +1,13 @@
 import { arcadeXp } from './settle.ts';
 
 export const SLOT_SYMBOLS = [
-  { id: 'oak', name: 'Golden Oak', glyph: '🌳', weight: 18 },
-  { id: 'lantern', name: 'Lantern', glyph: '🏮', weight: 16 },
-  { id: 'fountain', name: 'Fountain', glyph: '⛲', weight: 14 },
-  { id: 'clover', name: 'Clover', glyph: '🍀', weight: 12 },
-  { id: 'crown', name: 'Crown', glyph: '👑', weight: 8 },
-  { id: 'diamond', name: 'Diamond', glyph: '💎', weight: 6 },
-  { id: 'seven', name: 'Lucky 7', glyph: '7', weight: 4 },
+  { id: 'oak', name: 'Gold Bars', glyph: 'bars', weight: 18 },
+  { id: 'lantern', name: 'Golden Bell', glyph: 'bell', weight: 16 },
+  { id: 'fountain', name: 'Cherries', glyph: 'cherries', weight: 14 },
+  { id: 'clover', name: 'Lucky Clover', glyph: 'clover', weight: 12 },
+  { id: 'crown', name: 'Royal Crown', glyph: 'crown', weight: 8 },
+  { id: 'diamond', name: 'Diamond', glyph: 'diamond', weight: 6 },
+  { id: 'seven', name: 'Lucky 7', glyph: 'seven', weight: 4 },
 ] as const;
 
 export type SlotSymbolId = (typeof SLOT_SYMBOLS)[number]['id'];
