@@ -72,13 +72,13 @@ export function AtlasStage() {
             id: 'state-fill',
             type: 'fill',
             source: 'states',
-            paint: { 'fill-color': '#f3d48a', 'fill-opacity': 0.02 },
+            paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.02 },
           });
           map.addLayer({
             id: 'state-line',
             type: 'line',
             source: 'states',
-            paint: { 'line-color': '#f3d48a', 'line-width': 1.1, 'line-opacity': 0.45 },
+            paint: { 'line-color': '#34d399', 'line-width': 1.1, 'line-opacity': 0.45 },
           });
         })
         .catch(() => undefined);
@@ -202,7 +202,7 @@ export function AtlasStage() {
             />
             <select
               aria-label="Choose a state"
-              className="rounded-full border border-[var(--line)] bg-[#0b1c16] px-3 py-2 text-sm"
+              className="rounded-full border border-[var(--line)] bg-[var(--bg-2)] px-3 py-2 text-sm"
               value={activeState ?? ''}
               onChange={(e) => void exploreState(e.target.value)}
             >

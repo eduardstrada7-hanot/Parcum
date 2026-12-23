@@ -17,6 +17,8 @@ export interface AuthUser {
   notifyInterestScope?: 'all' | 'selected';
   arcadeWins?: number;
   arcadePlays?: number;
+  volunteerPoints?: number;
+  volunteerHours?: number;
   guest: boolean;
   privacyShield: boolean;
   badges: string[];
@@ -78,7 +80,7 @@ export const backend = {
     request<{ user: AuthUser; activity: unknown }>(`/api/activities/${id}/checkin`, { method: 'POST', body: JSON.stringify(body) }),
   chat: (channel: string) => request<unknown[]>(`/api/chat?channel=${encodeURIComponent(channel)}`),
   sendChat: (body: Record<string, unknown>) => request<{ message: unknown }>('/api/chat', { method: 'POST', body: JSON.stringify(body) }),
-  rewards: () => request<{ badges: Array<{ id: string; name: string; description: string; unlocked: boolean; earnedAt: number | null; progress: { current: number; goal: number } }> }>('/api/rewards'),
+  rewards: () => request<{ badges: Array<{ id: string; name: string; description: string; unlocked: boolean; earnedAt: number | null; rarity?: string; xp?: number; progress: { current: number; goal: number } }> }>('/api/rewards'),
   prefs: () => request<{ muteParkChat: boolean; mutedParks: string[] }>('/api/prefs'),
   savePrefs: (body: Record<string, unknown>) => request<{ muteParkChat: boolean; mutedParks: string[] }>('/api/prefs', { method: 'PATCH', body: JSON.stringify(body) }),
   presence: (parkId: string | null) => request<{ ok: boolean }>('/api/presence', { method: 'POST', body: JSON.stringify({ parkId }) }),
@@ -112,10 +114,13 @@ export const backend = {
   inviteParty: (partyId: string, username: string) => request<{ ok: boolean }>(`/api/parties/${encodeURIComponent(partyId)}/invite`, { method: 'POST', body: JSON.stringify({ username }) }),
   respondParty: (partyId: string, inviteId: string, accept: boolean) =>
     request<{ parties: unknown[]; invites: unknown[] }>(`/api/parties/${encodeURIComponent(partyId)}/respond`, { method: 'POST', body: JSON.stringify({ inviteId, accept }) }),
-  partyMessages: (partyId: string) => request<{ messages: Array<{ id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number }> }>(`/api/parties/${encodeURIComponent(partyId)}/messages`),
+  partyMessages: (partyId: string) => request<{ messages: Array<{ id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number; meta?: Record<string, string> }> }>(`/api/parties/${encodeURIComponent(partyId)}/messages`),
   sendPartyMessage: (partyId: string, text: string, kind = 'text', meta?: Record<string, string>) =>
     request<{ message: unknown }>(`/api/parties/${encodeURIComponent(partyId)}/messages`, { method: 'POST', body: JSON.stringify({ text, kind, meta }) }),
   leaveParty: (partyId: string) => request<{ parties: unknown[]; invites: unknown[] }>(`/api/parties/${encodeURIComponent(partyId)}/leave`, { method: 'POST', body: '{}' }),
+  volunteer: () => request<{ points: number; hours: number; rank: string | null; logs: Array<{ id: string; parkId: string; parkName: string; taskType: string; hours: number; points: number; createdAt: number }> }>('/api/volunteer'),
+  logVolunteer: (body: { parkId: string; parkName: string; taskType: string; hours: number }) =>
+    request<{ stats: { points: number; hours: number; rank: string | null; logs: Array<{ id: string; parkName: string; taskType: string; hours: number; points: number }> }; points: number; user: AuthUser }>('/api/volunteer', { method: 'POST', body: JSON.stringify(body) }),
   geometry: (slug: string, bounds?: { south: number; west: number; north: number; east: number }) =>
     request<{ slug: string; source: string; features: unknown[] }>(
       `/api/parks/${encodeURIComponent(slug)}/geometry${bounds ? `?${new URLSearchParams({ south: String(bounds.south), west: String(bounds.west), north: String(bounds.north), east: String(bounds.east) })}` : ''}`,

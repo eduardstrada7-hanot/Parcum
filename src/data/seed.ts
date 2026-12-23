@@ -11,6 +11,7 @@ const CATEGORIES: ActivityCategory[] = [
   'Nature',
   'Social',
   'Wellness',
+  'Volunteering',
 ];
 
 const TITLES: Record<ActivityCategory, string[]> = {
@@ -22,6 +23,7 @@ const TITLES: Record<ActivityCategory, string[]> = {
   Nature: ['Canopy Bird Walk', 'Pond Ecology Hour', 'Night Sky Sit'],
   Social: ['Picnic Commons', 'Newcomer Circle', 'Story Bench'],
   Wellness: ['Breathwork Grove', 'Tea Pavilion Sit', 'Sound Bath Lawn'],
+  Volunteering: ['Park Cleanup Crew', 'Garden Care Circle', 'Trail Repair Hour'],
 };
 
 const HOSTS = ['Mira Chen', 'Jonah Hale', 'Asha Raman', 'Leo Park', 'Nia Brooks', 'Owen Diaz'];

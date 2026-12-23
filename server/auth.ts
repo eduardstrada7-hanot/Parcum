@@ -21,6 +21,8 @@ export interface SessionUser {
   notifyInterestScope: 'all' | 'selected';
   arcadeWins: number;
   arcadePlays: number;
+  volunteerPoints: number;
+  volunteerHours: number;
   guest: boolean;
   privacyShield: boolean;
   badges: string[];
@@ -100,12 +102,14 @@ export async function userFromRequest(req: Request): Promise<SessionUser | null>
     notify_interest_scope: string | null;
     arcade_wins: number | null;
     arcade_plays: number | null;
+    volunteer_points: number | null;
+    volunteer_hours: number | null;
     is_guest: number;
     privacy_shield: number;
   }>(
     `SELECT u.id, u.username, u.email, u.display_name, u.archetype, u.bio, u.avatar_hue, u.avatar_id, u.xp, u.chips,
             u.interests, u.favorite_parks, u.notify_interests, u.notify_favorites, u.notify_interest_scope,
-            u.arcade_wins, u.arcade_plays, u.is_guest, u.privacy_shield
+            u.arcade_wins, u.arcade_plays, u.volunteer_points, u.volunteer_hours, u.is_guest, u.privacy_shield
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.expires_at > $2`,
     [token, Date.now()],
@@ -131,16 +135,40 @@ export async function userFromRequest(req: Request): Promise<SessionUser | null>
     notifyInterestScope: row.notify_interest_scope === 'all' ? 'all' : 'selected',
     arcadeWins: Number(row.arcade_wins ?? 0),
     arcadePlays: Number(row.arcade_plays ?? 0),
+    volunteerPoints: Number(row.volunteer_points ?? 0),
+    volunteerHours: Number(row.volunteer_hours ?? 0),
     guest: Number(row.is_guest) === 1,
     privacyShield: Number(row.privacy_shield) === 1,
     badges: badges.map((badge) => badge.badge_id),
   };
 }
 
-export async function awardBadge(userId: string, badgeId: string, xp: number): Promise<void> {
+export async function awardBadge(userId: string, badgeId: string, xp: number): Promise<boolean> {
+  const owned = await query<{ badge_id: string }>('SELECT badge_id FROM badges WHERE user_id = $1 AND badge_id = $2', [userId, badgeId]);
+  if (owned.length) return false;
   await query(
     'INSERT INTO badges (user_id, badge_id, earned_at) VALUES ($1, $2, $3) ON CONFLICT (user_id, badge_id) DO NOTHING',
     [userId, badgeId, Date.now()],
   );
   await query('UPDATE users SET xp = xp + $1 WHERE id = $2', [xp, userId]);
+  const people = await query<{ username: string | null; display_name: string }>(
+    'SELECT username, display_name FROM users WHERE id = $1',
+    [userId],
+  );
+  const person = people[0];
+  if (person) {
+    const { badgeById } = await import('../shared/badges');
+    const { announcementHandle, badgeAnnouncementText } = await import('../shared/announce');
+    const { announceGlobal } = await import('./announce');
+    const badge = badgeById(badgeId);
+    const handle = announcementHandle(person.username, person.display_name);
+    await announceGlobal(badgeAnnouncementText(handle, badge?.name ?? badgeId, xp), {
+      celebrateUserId: userId,
+      celebrateName: person.display_name,
+      badgeId,
+      badgeName: badge?.name ?? badgeId,
+      xp: String(xp),
+    });
+  }
+  return true;
 }

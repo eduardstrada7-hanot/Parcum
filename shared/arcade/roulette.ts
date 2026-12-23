@@ -12,6 +12,10 @@ export interface RouletteBet {
   amount: number;
 }
 
+export function roulettePocketAngle(index: number): number {
+  return ((index + 0.5) / ROULETTE_WHEEL.length) * Math.PI * 2;
+}
+
 export function rouletteColor(n: number): 'green' | 'red' | 'black' {
   if (n === 0) return 'green';
   return ROULETTE_RED.has(n) ? 'red' : 'black';

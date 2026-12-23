@@ -10,7 +10,7 @@ export async function refreshSeededActivityWindows(now = Date.now()): Promise<vo
   }
 }
 
-const CATEGORIES = ['Yoga', 'Live Music', 'Art', 'Fitness', 'Games', 'Nature', 'Social', 'Wellness'] as const;
+const CATEGORIES = ['Yoga', 'Live Music', 'Art', 'Fitness', 'Games', 'Nature', 'Social', 'Wellness', 'Volunteering'] as const;
 const TITLES: Record<(typeof CATEGORIES)[number], string[]> = {
   Yoga: ['Sunrise Vinyasa', 'Lawn Flow Circle', 'Moon Salutation'],
   'Live Music': ['Oak Grove Session', 'Brass on the Lawn', 'Lantern Folk Set'],
@@ -20,6 +20,7 @@ const TITLES: Record<(typeof CATEGORIES)[number], string[]> = {
   Nature: ['Canopy Bird Walk', 'Pond Ecology Hour', 'Night Sky Sit'],
   Social: ['Picnic Commons', 'Newcomer Circle', 'Story Bench'],
   Wellness: ['Breathwork Grove', 'Tea Pavilion Sit', 'Sound Bath Lawn'],
+  Volunteering: ['Park Cleanup Crew', 'Garden Care Circle', 'Trail Repair Hour'],
 };
 const HOSTS = ['Mira Chen', 'Jonah Hale', 'Asha Raman', 'Leo Park', 'Nia Brooks', 'Owen Diaz'];
 

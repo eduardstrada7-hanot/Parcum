@@ -22,6 +22,8 @@ function user(id: string, username: string): SessionUser {
     notifyInterestScope: 'selected',
     arcadeWins: 0,
     arcadePlays: 0,
+    volunteerPoints: 0,
+    volunteerHours: 0,
     guest: false,
     privacyShield: true,
     badges: [],

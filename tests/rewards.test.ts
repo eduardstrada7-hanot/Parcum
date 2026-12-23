@@ -23,6 +23,10 @@ describe('rewards catalog', () => {
       socialCheckins: 0,
       zkCheckins: 0,
       kudos: 0,
+      volunteerSessions: 0,
+      volunteerPoints: 0,
+      arcadeWins: 0,
+      arcadePlays: 0,
     })).toEqual({ current: 1, goal: 3 });
   });
 });

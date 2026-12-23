@@ -39,6 +39,9 @@ import { fetchOsmMap, geometryFromOsmXml, parksFromOsmXml } from './osm';
 import { queryOverpass } from './overpass';
 import { sponsorFinalizedTransaction } from './sponsor';
 import { actArcadePoker, arcadeStatus, playArcadeRoulette, playArcadeSlots, refillArcade, startArcadePoker } from './arcade';
+import { setChatBroadcaster, volunteerRanksFor, withVolunteerMeta } from './announce';
+import { logVolunteerSession, volunteerStats } from './volunteer';
+import { volunteerRank } from '../shared/volunteer';
 import { listNotifications, markNotificationsRead, notifyMatchingUsers } from './notify';
 import { AVATARS, avatarById } from '../shared/avatars';
 import { normalizeInterests } from '../shared/interests';
@@ -1016,6 +1019,33 @@ app.get('/api/rewards', async (req, res) => {
   res.json(await rewardShowcase(user.id));
 });
 
+app.get('/api/volunteer', async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  res.json(await volunteerStats(user.id));
+});
+
+app.post('/api/volunteer', async (req, res) => {
+  if (!requireWrite(req, res)) return;
+  if (!allowBurst(req, 'volunteer', 8, 60_000)) {
+    res.status(429).json({ error: 'Please wait a moment before logging another volunteer session.' });
+    return;
+  }
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    const result = await logVolunteerSession(user, {
+      parkId: String(req.body?.parkId ?? ''),
+      parkName: String(req.body?.parkName ?? ''),
+      taskType: String(req.body?.taskType ?? ''),
+      hours: Number(req.body?.hours ?? 0),
+    });
+    res.json({ ...result, user: await userFromRequest(req) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not log that volunteer session.' });
+  }
+});
+
 app.get('/api/prefs', async (req, res) => {
   const user = await requireUser(req, res);
   if (!user) return;
@@ -1158,18 +1188,18 @@ app.get('/api/chat', async (req, res) => {
     'SELECT * FROM messages WHERE channel = $1 ORDER BY created_at DESC LIMIT 80',
     [channel],
   );
-  res.json(
-    rows.reverse().map((row) => ({
-      id: row.id,
-      channel: row.channel,
-      authorId: row.author_id,
-      authorName: row.author_name,
-      text: row.text,
-      kind: row.kind,
-      ts: Number(row.created_at),
-      meta: row.meta ? JSON.parse(String(row.meta)) : undefined,
-    })),
-  );
+  const messages = rows.reverse().map((row) => ({
+    id: String(row.id),
+    channel: String(row.channel),
+    authorId: String(row.author_id),
+    authorName: String(row.author_name),
+    text: String(row.text),
+    kind: row.kind as ChatMessage['kind'],
+    ts: Number(row.created_at),
+    meta: row.meta ? (JSON.parse(String(row.meta)) as Record<string, string>) : undefined,
+  }));
+  const ranks = await volunteerRanksFor(messages.map((message) => message.authorId));
+  res.json(messages.map((message) => withVolunteerMeta(message, ranks)));
 });
 
 app.post('/api/chat', async (req, res) => {
@@ -1197,7 +1227,10 @@ app.post('/api/chat', async (req, res) => {
     text: text.slice(0, 500),
     kind: req.body?.kind === 'kudos' || req.body?.kind === 'invite' || req.body?.kind === 'badge' ? req.body.kind : 'text',
     ts: Date.now(),
-    meta: req.body?.meta,
+    meta: {
+      ...(req.body?.meta && typeof req.body.meta === 'object' ? req.body.meta : {}),
+      ...(volunteerRank(user.volunteerPoints) ? { volunteerRank: volunteerRank(user.volunteerPoints)! } : {}),
+    },
   };
   await query(
     'INSERT INTO messages (id, channel, author_id, author_name, text, kind, meta, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
@@ -1275,7 +1308,9 @@ app.get('/api/parties/:id/messages', async (req, res) => {
   const user = await requireUser(req, res);
   if (!user) return;
   try {
-    res.json({ messages: await partyMessages(user.id, String(req.params.id)) });
+    const messages = await partyMessages(user.id, String(req.params.id));
+    const ranks = await volunteerRanksFor(messages.map((message) => message.authorId));
+    res.json({ messages: messages.map((message) => withVolunteerMeta(message, ranks)) });
   } catch (error) {
     res.status(403).json({ error: error instanceof Error ? error.message : 'Join the party to read this chat.' });
   }
@@ -1287,7 +1322,12 @@ app.post('/api/parties/:id/messages', async (req, res) => {
   if (!user) return;
   try {
     const kind = req.body?.kind === 'invite' || req.body?.kind === 'kudos' ? req.body.kind : 'text';
-    const result = await postPartyMessage(user, String(req.params.id), String(req.body?.text ?? ''), kind, req.body?.meta);
+    const rank = volunteerRank(user.volunteerPoints);
+    const meta = {
+      ...(req.body?.meta && typeof req.body.meta === 'object' ? req.body.meta : {}),
+      ...(rank ? { volunteerRank: rank } : {}),
+    };
+    const result = await postPartyMessage(user, String(req.params.id), String(req.body?.text ?? ''), kind, meta);
     for (const client of sockets) {
       if (client.userId && result.members.includes(client.userId)) {
         send(client.socket, { type: 'party-message', message: result.message });
@@ -1386,12 +1426,12 @@ app.post('/api/arcade/poker/action', async (req, res) => {
   const user = await requireUser(req, res);
   if (!user) return;
   const action = String(req.body?.action ?? '');
-  if (!['fold', 'check', 'call', 'bet', 'raise'].includes(action)) {
-    res.status(400).json({ error: 'Choose fold, check, call, bet, or raise.' });
+  if (!['fold', 'check', 'call', 'bet', 'raise', 'allin'].includes(action)) {
+    res.status(400).json({ error: 'Choose fold, check, call, bet, raise, or all-in.' });
     return;
   }
   try {
-    res.json(await actArcadePoker(user, action as 'fold' | 'check' | 'call' | 'bet' | 'raise', Number(req.body?.amount ?? 0)));
+    res.json(await actArcadePoker(user, action as 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin', Number(req.body?.amount ?? 0)));
   } catch (error) {
     res.status(400).json({ error: error instanceof Error ? error.message : 'Could not play that action.' });
   }
@@ -1436,6 +1476,8 @@ function broadcastChat(message: ChatMessage) {
     if (canReceiveChat(message.channel, client.userId)) send(client.socket, payload);
   }
 }
+
+setChatBroadcaster(broadcastChat);
 
 function broadcastActivity(activity: ReturnType<typeof mapActivity>) {
   const safe = { ...activity, inviteCode: undefined };

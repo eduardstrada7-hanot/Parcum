@@ -32,7 +32,7 @@ import { backupIdentityWithPasskey } from '../lib/midnight/identity.ts';
 import type { MidnightConnection, ZkProofBundle } from '../lib/midnight/types.ts';
 
 export type Stage = 'globe' | 'usa' | 'park';
-export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 'scan' | 'activity' | 'arcade' | 'notifications';
+export type Panel = 'none' | 'chat' | 'profile' | 'privacy' | 'qr' | 'create' | 'scan' | 'activity' | 'arcade' | 'notifications' | 'volunteer';
 
 interface ParcumState {
   stage: Stage;
@@ -89,7 +89,7 @@ interface ParcumState {
   upgradeGuest: (input: { displayName: string; username: string; email: string; password: string; archetype: string }) => Promise<boolean>;
   refreshLiveData: () => Promise<void>;
   loadChatChannel: (channel: string) => Promise<void>;
-  rewards: Array<{ id: string; name: string; description: string; unlocked: boolean; earnedAt: number | null; progress: { current: number; goal: number } }>;
+  rewards: Array<{ id: string; name: string; description: string; unlocked: boolean; earnedAt: number | null; rarity?: string; xp?: number; progress: { current: number; goal: number } }>;
   friends: Array<{ id: string; username: string; display_name: string; current_park_id: string | null }>;
   incomingFriends: Array<{ id: string; username: string; display_name: string }>;
   muteParkChat: boolean;
@@ -147,7 +147,7 @@ interface ParcumState {
   openNotification: (note: AppNotification) => void;
   parties: Array<{ id: string; name: string; hostId: string; members: Array<{ id: string; username: string | null; displayName: string }> }>;
   partyInvites: Array<{ id: string; partyId: string; partyName: string; fromName: string; status: string }>;
-  partyMessages: Array<{ id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number }>;
+  partyMessages: Array<{ id: string; partyId: string; authorId: string; authorName: string; text: string; kind: string; ts: number; meta?: Record<string, string> }>;
   activePartyId: string | null;
   refreshParties: () => Promise<void>;
   createParty: (name: string) => Promise<void>;

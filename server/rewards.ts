@@ -20,6 +20,11 @@ export async function loadRewardStats(userId: string): Promise<RewardStats> {
   );
   const zk = await query<{ count: number }>('SELECT COUNT(*) as count FROM checkins WHERE user_id = $1 AND nullifier IS NOT NULL', [userId]);
   const kudos = await query<{ count: number }>('SELECT COUNT(*) as count FROM kudos WHERE from_user_id = $1', [userId]);
+  const volunteerSessions = await query<{ count: number }>('SELECT COUNT(*) as count FROM volunteer_logs WHERE user_id = $1', [userId]);
+  const volunteer = await query<{ volunteer_points: number; arcade_wins: number; arcade_plays: number }>(
+    'SELECT volunteer_points, arcade_wins, arcade_plays FROM users WHERE id = $1',
+    [userId],
+  );
   return {
     hosted: Number(hosted[0]?.count ?? 0),
     privateHosted: Number(privateHosted[0]?.count ?? 0),
@@ -29,6 +34,10 @@ export async function loadRewardStats(userId: string): Promise<RewardStats> {
     socialCheckins: Number(social[0]?.count ?? 0),
     zkCheckins: Number(zk[0]?.count ?? 0),
     kudos: Number(kudos[0]?.count ?? 0),
+    volunteerSessions: Number(volunteerSessions[0]?.count ?? 0),
+    volunteerPoints: Number(volunteer[0]?.volunteer_points ?? 0),
+    arcadeWins: Number(volunteer[0]?.arcade_wins ?? 0),
+    arcadePlays: Number(volunteer[0]?.arcade_plays ?? 0),
   };
 }
 

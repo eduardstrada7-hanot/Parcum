@@ -6,12 +6,48 @@ import { ACTIVITY_INTERESTS } from '../../shared/interests.ts';
 import { remainingSlots, slotsLabel } from '../../shared/schedule.ts';
 import { levelFromXp } from '../../shared/levels.ts';
 import { ACTIVITY_CATEGORIES, ARCHETYPES } from '../../shared/types.ts';
+import { volunteerRank } from '../../shared/volunteer.ts';
 import { AvatarPicker } from './AvatarPicker.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { parkNativeUri, parkQrDataUrl, parkQrSvg, parkWebUrl, parseParkTarget } from '../lib/qr.ts';
 import { passkeySupported } from '../lib/midnight/identity.ts';
 import { backend } from '../lib/backend.ts';
 import { useParcumStore } from '../store/useParcumStore.ts';
+
+function ChatAuthor({ name, rank }: { name: string; rank?: string }) {
+  return (
+    <p className="text-xs text-[var(--cyan)]">
+      {name}
+      {rank && <span className="volunteer-badge">{rank}</span>}
+    </p>
+  );
+}
+
+function VolunteerProfileCard() {
+  const setPanel = useParcumStore((s) => s.setPanel);
+  const authUser = useParcumStore((s) => s.authUser);
+  const [stats, setStats] = useState<{ points: number; hours: number; rank: string | null; logs: Array<{ id: string; parkName: string; taskType: string; hours: number; points: number }> } | null>(null);
+  useEffect(() => {
+    if (!authUser) return;
+    void backend.volunteer().then(setStats).catch(() => undefined);
+  }, [authUser]);
+  const rank = stats?.rank ?? volunteerRank(authUser?.volunteerPoints ?? 0);
+  return (
+    <div className="mt-4 rounded-2xl border border-[var(--line)] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-sm text-[var(--leaf)]">Park Volunteering</h4>
+        <button className="emerald-btn !px-3 !py-1 text-xs" onClick={() => setPanel('volunteer')}>Volunteer in the Park</button>
+      </div>
+      <p className="mt-2 text-sm">{rank ?? 'No steward rank yet'}</p>
+      <p className="text-xs text-[var(--muted)]">{stats?.points ?? authUser?.volunteerPoints ?? 0} volunteer points · {stats?.hours ?? authUser?.volunteerHours ?? 0} hours</p>
+      <ul className="mt-2 space-y-1 text-xs text-[var(--muted)]">
+        {(stats?.logs ?? []).slice(0, 3).map((log) => (
+          <li key={log.id}>{log.taskType} · {log.parkName} · +{log.points}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function FriendsBlock() {
   const friends = useParcumStore((s) => s.friends);
@@ -157,7 +193,11 @@ export function ChatPanel() {
               </div>
               <div className="mt-2 max-h-40 space-y-1 overflow-auto">
                 {partyMessages.map((message) => (
-                  <p key={message.id} className="text-sm"><span className="text-[var(--gold)]">{message.authorName}: </span>{message.text}</p>
+                  <p key={message.id} className="text-sm">
+                    <span className="text-[var(--cyan)]">{message.authorName}</span>
+                    {message.meta?.volunteerRank && <span className="volunteer-badge">{message.meta.volunteerRank}</span>}
+                    <span>: {message.text}</span>
+                  </p>
                 ))}
               </div>
             </div>
@@ -180,7 +220,17 @@ export function ChatPanel() {
           <div key={message.id} className="flex gap-2 rounded-2xl bg-white/4 p-2">
             <AvatarPortrait id={message.authorId === useParcumStore.getState().authUser?.id ? useParcumStore.getState().profile.avatarId : 'human-meadow'} size={28} />
             <div>
-            <p className="text-xs text-[var(--gold)]">{message.authorName}</p>
+            <ChatAuthor name={message.authorName} rank={message.meta?.volunteerRank} />
+            {message.kind === 'announcement' && (
+              <div className="announce-card mt-1">
+                <p className="text-sm text-[var(--gold-2)]">{message.text}</p>
+                {message.meta?.celebrateName && (
+                  <button className="emerald-btn mt-2 !px-3 !py-1 text-xs" onClick={() => sendKudos(message.meta?.celebrateName ?? message.authorName)}>
+                    Send Kudos 👏
+                  </button>
+                )}
+              </div>
+            )}
             {message.kind === 'badge' && (
               <p className="display text-sm text-[var(--leaf)]">Recognition · {message.text}</p>
             )}
@@ -267,6 +317,10 @@ export function ProfilePanel() {
   const checkUsername = useParcumStore((s) => s.checkUsername);
   const usernameSuggestions = useParcumStore((s) => s.usernameSuggestions);
   const level = levelFromXp(profile.xp);
+  const refreshSocial = useParcumStore((s) => s.refreshSocial);
+  useEffect(() => {
+    void refreshSocial();
+  }, [refreshSocial]);
   const [mode, setMode] = useState<'signin' | 'signup'>('signup');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -452,7 +506,7 @@ export function ProfilePanel() {
           Enable browser notifications
         </button>
         <select
-          className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2"
+          className="rounded-xl border border-[var(--line)] bg-[var(--bg-2)] px-3 py-2"
           value={profile.archetype}
           onChange={(e) => updateProfile({ archetype: e.target.value as typeof profile.archetype })}
         >
@@ -477,35 +531,50 @@ export function ProfilePanel() {
           />
         </label>
       </div>
-      <h4 className="mt-4 text-sm text-[var(--gold)]">Rewards & Badges</h4>
+      <VolunteerProfileCard />
+      <h4 className="mt-4 text-sm text-[var(--gold-2)]">Badges & Achievements</h4>
+      <p className="mt-1 text-xs text-[var(--muted)]">Trophy case</p>
       <div className="mt-2 grid gap-2">
         {(rewards.length ? rewards : BADGES.map((badge) => ({
           ...badge,
           unlocked: profile.badges.includes(badge.id),
           earnedAt: null,
           progress: { current: profile.badges.includes(badge.id) ? 1 : 0, goal: badge.goal ?? 1 },
-        }))).map((badge) => (
-          <div key={badge.id} className="rounded-2xl border border-[var(--line)] p-2">
-            <div className="flex items-center justify-between">
-              <strong className={badge.unlocked ? 'text-[var(--leaf)]' : 'text-[var(--muted)]'}>{badge.name}</strong>
-              {badge.unlocked && (
-                <button className="chip" onClick={() => void discloseOwnedBadge(badge.id)}>
-                  Disclose
-                </button>
-              )}
+        }))).filter((badge) => badge.unlocked).map((badge) => (
+          <div key={badge.id} className="trophy-card unlocked">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[var(--gold-2)]">{badge.name}</strong>
+              <span className={`text-[10px] uppercase rarity-${badge.rarity ?? 'common'}`}>{badge.rarity ?? 'common'}</span>
             </div>
             <p className="text-xs text-[var(--muted)]">{badge.description}</p>
-            {badge.unlocked && badge.earnedAt && (
-              <p className="text-[10px] text-[var(--gold)]">Unlocked {new Date(badge.earnedAt).toLocaleString()}</p>
-            )}
-            {!badge.unlocked && (
-              <div className="mt-1">
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full bg-[var(--gold)]" style={{ width: `${Math.round((badge.progress.current / badge.progress.goal) * 100)}%` }} />
-                </div>
-                <p className="mt-1 text-[10px] text-[var(--muted)]">{badge.progress.current}/{badge.progress.goal}</p>
+            <p className="mt-1 text-[10px] text-[var(--cyan)]">+{badge.xp ?? 25} XP{badge.earnedAt ? ` · Unlocked ${new Date(badge.earnedAt).toLocaleString()}` : ''}</p>
+            <button className="chip mt-2" onClick={() => void discloseOwnedBadge(badge.id)}>Disclose</button>
+          </div>
+        ))}
+        {(rewards.length ? rewards : []).every((badge) => !badge.unlocked) && profile.badges.length === 0 && (
+          <p className="text-xs text-[var(--muted)]">Unlock your first badge by visiting a park, hosting, or volunteering.</p>
+        )}
+      </div>
+      <p className="mt-3 text-xs text-[var(--muted)]">Achievements in progress</p>
+      <div className="mt-2 grid gap-2">
+        {(rewards.length ? rewards : BADGES.map((badge) => ({
+          ...badge,
+          unlocked: profile.badges.includes(badge.id),
+          earnedAt: null,
+          progress: { current: profile.badges.includes(badge.id) ? 1 : 0, goal: badge.goal ?? 1 },
+        }))).filter((badge) => !badge.unlocked).map((badge) => (
+          <div key={badge.id} className="trophy-card">
+            <div className="flex items-center justify-between">
+              <strong className="text-[var(--muted)]">{badge.name}</strong>
+              <span className={`text-[10px] uppercase rarity-${badge.rarity ?? 'common'}`}>{badge.rarity ?? 'common'}</span>
+            </div>
+            <p className="text-xs text-[var(--muted)]">{badge.description}</p>
+            <div className="mt-1">
+              <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div className="h-full bg-[var(--emerald)]" style={{ width: `${Math.round((badge.progress.current / Math.max(1, badge.progress.goal)) * 100)}%` }} />
               </div>
-            )}
+              <p className="mt-1 text-[10px] text-[var(--muted)]">{badge.progress.current}/{badge.progress.goal}</p>
+            </div>
           </div>
         ))}
       </div>
@@ -781,7 +850,7 @@ export function CreatePanel() {
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1fr]">
         <div>
           <div className="flex flex-wrap gap-2">
-            <select aria-label="Pick a state" className="rounded-full border border-[var(--line)] bg-[#0b1c16] px-3 py-2 text-sm" defaultValue="" onChange={(e) => void exploreState(e.target.value)}>
+            <select aria-label="Pick a state" className="rounded-full border border-[var(--line)] bg-[var(--bg-2)] px-3 py-2 text-sm" defaultValue="" onChange={(e) => void exploreState(e.target.value)}>
               <option value="">Pick from the map</option>
               {['PA', 'FL', 'TX', 'NY', 'CA', 'DC'].map((code) => (
                 <option key={code} value={code}>{code}</option>
@@ -809,7 +878,7 @@ export function CreatePanel() {
         </div>
         <div className="grid gap-2">
           <input className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" />
-          <select className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+          <select className="rounded-xl border border-[var(--line)] bg-[var(--bg-2)] px-3 py-2" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
             {ACTIVITY_CATEGORIES.map((item) => (
               <option key={item}>{item}</option>
             ))}
@@ -820,7 +889,7 @@ export function CreatePanel() {
           <label className="text-xs text-[var(--muted)]">End time<input type="time" className="mt-1 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
           <label className="text-xs text-[var(--muted)]">Number of open slots<input type="number" min={2} className="mt-1 w-full rounded-xl border border-[var(--line)] bg-transparent px-3 py-2" value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} /></label>
           <p className="text-xs text-[var(--gold)]">Visible on the park map from 10 min before start until 5 min after end.</p>
-          <select className="rounded-xl border border-[var(--line)] bg-[#0b1c16] px-3 py-2" value={visibility} onChange={(e) => setVisibility(e.target.value as typeof visibility)}>
+          <select className="rounded-xl border border-[var(--line)] bg-[var(--bg-2)] px-3 py-2" value={visibility} onChange={(e) => setVisibility(e.target.value as typeof visibility)}>
             <option value="public">Public</option>
             <option value="private">Private</option>
           </select>
